@@ -56,7 +56,7 @@ Docker is the only build dependency. Do not install toolchains on the host.
 | `src/procfs.rs` | `/proc` parsing (processes, sockets, netns) |
 | `src/report/{sentry,s3}.rs` | Sentry envelope client; S3 presigned PUT |
 | `src/report/server.rs` | secpipe server: enroll, report upload, outbox (protocol in docs/CONFIGURATION.md) |
-| `src/setup.rs` | `secpipe setup updates` (the only code that mutates a host) |
+| `src/setup.rs` | `secpipe setup updates`, `secpipe update` (the only code that mutates a host) |
 | `src/configure.rs` | `secpipe configure`: interactive editor, writes `conf.d/80-configure.toml` |
 | `packaging/` | systemd units (caps), default config, dpkg maintainer scripts |
 

@@ -39,7 +39,7 @@ src/
   model.rs           Severity, Finding, Outcome (check return value), CheckResult, Report
   util.rs            run() with timeout, which(), os/kernel info, version_cmp, truncate
   procfs.rs          minimal /proc readers: processes, CPU ticks, sockets, network namespaces
-  setup.rs           `secpipe setup updates` — the only code that changes a host
+  setup.rs           `secpipe setup updates`, `secpipe update` — the only code that changes a host
   report/
     mod.rs           shared HTTP client (ureq + rustls/ring), heartbeat
     sentry.rs        DSN parsing, Sentry store-API client

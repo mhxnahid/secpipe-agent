@@ -70,6 +70,15 @@ enum Cmd {
         #[arg(long, env = "SECPIPE_HOST")]
         name: Option<String>,
     },
+    /// Upgrade secpipe to the latest release (verified against its SHA256SUMS)
+    Update {
+        /// Only show whether an update is available
+        #[arg(long)]
+        check: bool,
+        /// Install this version instead of the latest (also downgrades), e.g. 0.3.0
+        #[arg(long, value_name = "VERSION")]
+        to: Option<String>,
+    },
     /// Configure the host
     Setup {
         #[command(subcommand)]
@@ -113,6 +122,7 @@ fn real_main(cli: Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Setup { what: SetupCmd::Updates { auto_reboot } } => setup::updates(auto_reboot.as_deref()),
+        Cmd::Update { check, to } => setup::self_update(check, to.as_deref()),
         Cmd::Configure => configure::run(&cli.config),
         Cmd::Enroll { server, token, name } => enroll(&cli.config, &server, &token, name.as_deref()).map(|_| ()),
         cmd => {
@@ -136,7 +146,7 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
                 Cmd::Test => test(&cfg),
                 Cmd::Doctor => doctor(&cfg),
-                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Configure | Cmd::Enroll { .. } => unreachable!(),
+                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Update { .. } | Cmd::Configure | Cmd::Enroll { .. } => unreachable!(),
             }
         }
     }

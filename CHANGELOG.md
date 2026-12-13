@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 — 2026-12-13
+
+- New `secpipe update`: upgrades to the latest release (`--check` only looks, `--to
+  <version>` installs a specific one). Verifies the `.deb` against the release's
+  `SHA256SUMS` and keeps changed config files.
+
 ## 0.4.0 — 2026-12-13
 
 - New check `apps` (daily): finds PHP/Laravel, Node and Python projects (`[checks.apps]`

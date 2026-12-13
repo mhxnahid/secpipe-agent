@@ -77,8 +77,8 @@ the problem comes back.
    sudo secpipe configure
    ```
 
-Run the install command again to upgrade; your settings are kept. Pin a version with
-`| sudo SECPIPE_VERSION=0.3.0 sh`, or skip the interactive part with `SECPIPE_CONFIGURE=0`
+Upgrade with `sudo secpipe update` (0.4.1+; older versions: run the install command
+again). Your settings are kept. Pin a version with `| sudo SECPIPE_VERSION=0.3.0 sh`, or skip the interactive part with `SECPIPE_CONFIGURE=0`
 (e.g. in cloud-init). Prefer to read what you run? [install.sh](install.sh) is short;
 manual and file-based setup is in [docs/INSTALL.md](docs/INSTALL.md).
 
@@ -114,6 +114,7 @@ sudo secpipe setup updates
 | `sudo secpipe configure` | change settings interactively (server, Sentry, S3, checks, …) |
 | `sudo secpipe enroll --server URL --token spe_…` | register with a secpipe server |
 | `sudo secpipe config` | show the active settings (secrets hidden) |
+| `sudo secpipe update` | upgrade to the latest release (`--check` only looks, `--to 0.4.0` pins) |
 
 Checks run automatically every day around 07:00 and on Sundays around 01:00 (with a
 random delay so a fleet doesn't run all at once). Results of the last run are also saved
@@ -140,8 +141,9 @@ All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 ## What it sends, and what it changes
 
-- **Changes:** nothing during checks. Only `secpipe setup updates`, which you run
-  yourself, writes apt configuration.
+- **Changes:** nothing during checks. Only commands you run yourself change the host:
+  `secpipe setup updates` writes apt configuration, `secpipe update` installs a new
+  secpipe package. secpipe never updates itself on a schedule.
 - **Sends to Sentry:** for each finding — server name, OS and kernel version,
   and the finding text. Process findings include the process's command line, which can
   contain arguments your applications pass. Use `allow_exe` or `min_severity` if that's a

@@ -196,15 +196,28 @@ Then read the first findings in Sentry and act on or silence each one
 
 ## Upgrade
 
-Re-run the install command (or download the new `.deb` as in step 1 and
-`sudo apt-get install ./secpipe_<arch>.deb`):
+From 0.4.1:
+
+```bash
+sudo secpipe update             # latest release
+secpipe update --check          # only show whether there is one
+sudo secpipe update --to 0.4.1  # a specific version (also downgrades)
+```
+
+It downloads `secpipe_<version>_<arch>.deb` from the GitHub release, checks it against the
+release's `SHA256SUMS`, and installs it with apt. The download is kept in
+`/var/lib/secpipe/update/` only while installing.
+
+Older versions (or no `secpipe` yet): re-run the install command, or download the new
+`.deb` as in step 1 and `sudo apt-get install ./secpipe_<arch>.deb`:
 
 ```bash
 curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
 ```
 
 Your `config.toml` and `conf.d/` are kept. If `config.toml` was edited and the new
-package ships a different default, dpkg asks; keep your version (`N`) and compare with
+package ships a different default, `secpipe update` keeps your version without asking
+(the install command asks; answer `N`). Compare with
 `/usr/share/doc/secpipe/config.example.toml`.
 
 ## Uninstall
