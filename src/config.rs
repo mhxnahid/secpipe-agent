@@ -129,6 +129,7 @@ pub struct ChecksCfg {
     pub network: NetworkCfg,
     pub disk: DiskCfg,
     pub processes: ProcessesCfg,
+    pub apps: AppsCfg,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,6 +228,39 @@ impl Default for ProcessesCfg {
             cpu_sample_secs: 5,
             cpu_warn_pct: 90.0,
             allow_exe: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct AppsCfg {
+    pub enabled: bool,
+    /// Project directories always inspected (in addition to discovered ones).
+    pub paths: Vec<String>,
+    /// Look for projects under `roots`.
+    pub discover: bool,
+    pub roots: Vec<String>,
+    /// Directory levels below each root searched for projects.
+    pub max_depth: usize,
+    /// Include development dependencies (composer packages-dev, npm dev, Pipfile develop).
+    pub include_dev: bool,
+    /// Path prefixes never inspected.
+    pub skip_paths: Vec<String>,
+    /// Finding keys never reported (exact, e.g. "env-readable:/var/www/app").
+    pub ignore: Vec<String>,
+}
+impl Default for AppsCfg {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            paths: vec![],
+            discover: true,
+            roots: ["/var/www", "/srv", "/opt", "/home"].map(String::from).to_vec(),
+            max_depth: 4,
+            include_dev: false,
+            skip_paths: vec![],
+            ignore: vec![],
         }
     }
 }

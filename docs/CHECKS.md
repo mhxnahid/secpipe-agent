@@ -93,6 +93,66 @@ Data section: `processes_scanned`, `busy_processes`, `restart_needed`.
 
 ---
 
+## `apps`
+
+Needs: root (to read `.env` files and projects owned by other users). Reads files only: it
+never runs PHP, Python, Node or a package manager. Config: `[checks.apps]`.
+
+Finds application projects (explicit `paths`, plus discovery under `/var/www`, `/srv`,
+`/opt`, `/home`) and does two things:
+
+1. **Package inventory** for vulnerability matching. Sources per project:
+   - PHP: `composer.lock` (`packages`; `packages-dev` with `include_dev`), or
+     `vendor/composer/installed.json` when there is no lock file
+   - Node: `package-lock.json` / `npm-shrinkwrap.json` (lockfile v1–v3). `yarn.lock` and
+     `pnpm-lock.yaml` are not read yet
+   - Python: `poetry.lock`, `uv.lock`, `Pipfile.lock`, exact pins (`name==1.2.3`) in
+     `requirements*.txt`, and installed packages in `venv/`, `.venv/`, `env/`
+     (`*.dist-info`). Unpinned requirements files without a lock file or virtualenv say
+     nothing about installed versions and yield no packages
+
+   The agent does not match versions against vulnerability databases itself. A **secpipe
+   server** does: it scans the inventory centrally and reports findings under the check
+   name `vulns`, one per project and package, key `<path>:<type>/<name>` (for example
+   `/var/www/shop:composer/guzzlehttp/guzzle`), with the advisories, installed and fixed
+   versions in the details. Without a server the inventory is only kept in the report.
+
+2. **Configuration findings:**
+
+| Key | Sev | Meaning | Verify | Fix | Silence |
+|---|---|---|---|---|---|
+| `laravel-debug:<path>` | error | `.env` has `APP_DEBUG=true` while `APP_ENV` is not `local`/`development`/`dev`/`testing`: error pages show stack traces and environment values (DB passwords, keys) | `grep -E '^APP_(ENV\|DEBUG)=' <path>/.env` | set `APP_DEBUG=false`, then `php artisan config:cache` | `ignore` |
+| `app-key:<path>` | warning | Laravel project whose `.env` has no `APP_KEY` | `grep -c '^APP_KEY=.' <path>/.env` | `php artisan key:generate` (data encrypted with an old key needs that key) | `ignore` |
+| `env-readable:<path>` | warning | a project's `.env` is readable by every local user | `stat -c '%a %U:%G' <path>/.env` | `chmod 640 <path>/.env`; owner = deploy user, group = web server group | `ignore` |
+| `public-secrets:<path>` | error | `public/.env` or `public/.git` exists in a PHP project: the web server may serve it | `ls -la <path>/public/.env <path>/public/.git; curl -sI https://<site>/.env` | remove them from `public/` (keep `.env` in the project root; deploy without `.git`) | `ignore` |
+| `storage-world-writable:<path>` | warning | Laravel `storage/` is writable by every local user | `stat -c '%a %U:%G' <path>/storage` | `chmod -R o-w <path>/storage`; give the web server's group write access instead | `ignore` |
+
+Secret values (`APP_KEY`, passwords) are never copied into findings or the report.
+
+Data section:
+
+```jsonc
+"data": {
+  "projects": [
+    {
+      "path": "/var/www/shop",
+      "kinds": ["laravel", "php", "node"],      // laravel | php | node | python
+      "packages": [
+        { "type": "composer", "name": "laravel/framework", "version": "v10.48.4", "source": "composer.lock" },
+        { "type": "npm", "name": "axios", "version": "1.6.8", "source": "package-lock.json" }
+      ]
+    }
+  ],
+  "errors": [],          // unreadable / unparsable / oversized (> 25 MB) files
+  "truncated": false     // discovery stopped after 20,000 directories
+}
+```
+
+`type` is the package-URL type (`composer`, `npm`, `pypi`); Python names are normalized
+(PEP 503: lowercase, `-`).
+
+---
+
 ## Report JSON
 
 `secpipe run --json`, `/var/lib/secpipe/last-<schedule>.json` and the S3 objects share
@@ -100,7 +160,7 @@ this shape:
 
 ```jsonc
 {
-  "agent_version": "0.3.0",
+  "agent_version": "0.4.0",
   "host": "web-01",
   "environment": "production",
   "os": "ubuntu-24.04",

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — unreleased
+
+- New check `apps` (daily): finds PHP/Laravel, Node and Python projects (`[checks.apps]`
+  `paths`, plus discovery under `/var/www`, `/srv`, `/opt`, `/home`).
+  - Package inventory from `composer.lock` / `installed.json`, `package-lock.json`,
+    `poetry.lock`, `uv.lock`, `Pipfile.lock`, pinned `requirements*.txt` and virtualenvs,
+    in the check's data section. A secpipe server matches it against vulnerability
+    databases and reports `vulns` findings.
+  - Findings: `laravel-debug`, `app-key`, `env-readable`, `public-secrets`,
+    `storage-world-writable`.
+- `secpipe configure`: options for the `apps` check.
+
 ## 0.3.0 — 2026-12-13
 
 - Report to a secpipe server (central collector): `secpipe enroll --server … --token …`

@@ -66,3 +66,15 @@ pool_ports = [3333, 4444, 5555, 7777, 14433, 14444, 45560, 45700]
 cpu_sample_secs = 5
 cpu_warn_pct = 90.0              # 100 = one full core
 allow_exe = []                   # exact paths or prefixes ending in '*', e.g. ["/opt/myapp/*"]
+
+[checks.apps]
+enabled = true
+# Application projects: package inventory (matched against vulnerability databases by a
+# secpipe server) and Laravel / .env settings. Reads files only.
+paths = []                       # project dirs always inspected, e.g. ["/var/www/shop"]
+discover = true                  # also find projects under `roots`
+roots = ["/var/www", "/srv", "/opt", "/home"]
+max_depth = 4                    # directory levels searched below each root
+include_dev = false              # composer packages-dev, npm dev, Pipfile develop
+skip_paths = []                  # path prefixes never inspected
+ignore = []                      # finding keys never reported, e.g. ["env-readable:/var/www/shop"]

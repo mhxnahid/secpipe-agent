@@ -1,3 +1,4 @@
+pub mod apps;
 pub mod disk;
 pub mod network;
 pub mod processes;
@@ -77,6 +78,14 @@ pub const ALL: &[Check] = &[
         about: "deleted/fileless binaries, executables in tmp dirs, miners, pool connections, busy unpackaged binaries",
         run: processes::run,
         enabled: |c| &mut c.checks.processes.enabled,
+        weekly_only: false,
+        full_only: false,
+    },
+    Check {
+        name: "apps",
+        about: "app projects: package inventory for vulnerability matching, Laravel debug mode, exposed .env",
+        run: apps::run,
+        enabled: |c| &mut c.checks.apps.enabled,
         weekly_only: false,
         full_only: false,
     },

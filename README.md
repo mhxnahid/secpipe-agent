@@ -17,6 +17,7 @@ compromised — and alerts you in Sentry when it finds one.
 | **Compromise signs** | cryptominers (by name or by connections to mining pools), programs running from deleted or in-memory files, executables in `/tmp` or `/dev/shm`, unknown binaries burning CPU — including inside Docker containers |
 | **Exposure** | no firewall; **Docker ports that silently bypass ufw**; SSH root login with a password; password logins without fail2ban |
 | **Patching** | automatic security updates off, broken, or stuck; security updates waiting; reboot pending for days; services still running pre-update code |
+| **Apps** | Laravel debug mode on in production, `.env` readable by everyone or inside `public/`, world-writable `storage/`; package inventory of PHP, Node and Python projects so a secpipe server can flag **vulnerable dependencies** |
 | **Health** | disks or inodes almost full |
 
 Full list with fixes: [docs/CHECKS.md](docs/CHECKS.md).
@@ -146,7 +147,8 @@ All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
   contain arguments your applications pass. Use `allow_exe` or `min_severity` if that's a
   concern.
 - **Sends to S3 (only if you enable it):** the full report of each run, including listening
-  ports and public IPs.
+  ports, public IPs, and the `apps` inventory (project paths and their package names and
+  versions; never `.env` contents).
 - **Sends to a secpipe server (only if you enroll):** the same full report, plus the
   machine id and hostname at enrollment.
 - **Limits:** runs at the lowest CPU and disk priority, capped at 128 MB RAM and half a CPU

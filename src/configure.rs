@@ -308,6 +308,25 @@ impl Editor {
                         |s| if s.starts_with('/') { Ok(s.to_string()) } else { Err(format!("'{s}' is not an absolute path")) },
                     )?;
                 }
+                Some("apps") => {
+                    let a = self.cfg.checks.apps.clone();
+                    self.cfg.checks.apps.discover = self.confirm(
+                        &format!("Find projects automatically under {}?", a.roots.join(" ")),
+                        a.discover,
+                    )?;
+                    self.cfg.checks.apps.paths = self.list(
+                        "Extra project directories (comma-separated)",
+                        &a.paths,
+                        |s| if s.starts_with('/') { Ok(s.to_string()) } else { Err(format!("'{s}' is not an absolute path")) },
+                    )?;
+                    self.cfg.checks.apps.skip_paths = self.list(
+                        "Directories never inspected (comma-separated)",
+                        &a.skip_paths,
+                        |s| if s.starts_with('/') { Ok(s.to_string()) } else { Err(format!("'{s}' is not an absolute path")) },
+                    )?;
+                    self.cfg.checks.apps.include_dev =
+                        self.confirm("Include development dependencies (composer require-dev, npm devDependencies)?", a.include_dev)?;
+                }
                 _ => return Ok(()),
             }
         }

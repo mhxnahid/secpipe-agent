@@ -154,6 +154,22 @@ Protocol (JSON over HTTPS), for anyone implementing a compatible server:
 | `cpu_warn_pct` | `90.0` | per-process CPU % (100 = one core) above which unpackaged binaries are reported |
 | `allow_exe` | `[]` | exact exe paths or prefixes ending in `*` that are never reported by this check |
 
+## `[checks.apps]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `paths` | `[]` | project directories always inspected |
+| `discover` | `true` | also find projects under `roots` (a directory with `composer.lock`, `composer.json`, `artisan`, `package-lock.json`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pyproject.toml` or `requirements*.txt`) |
+| `roots` | `/var/www /srv /opt /home` | where discovery starts |
+| `max_depth` | `4` | directory levels searched below each root |
+| `include_dev` | `false` | include development dependencies (composer `packages-dev`, npm `dev`, Pipfile `develop`) in the inventory |
+| `skip_paths` | `[]` | path prefixes never inspected (discovery and `paths`) |
+| `ignore` | `[]` | exact finding keys never reported, e.g. `"env-readable:/var/www/shop"` |
+
+Discovery skips hidden directories, `vendor`, `node_modules`, `storage`, `bootstrap/cache`,
+`__pycache__` and virtualenvs, never follows symlinks, and stops after 20,000 directories.
+
 ## Examples
 
 Silence an intentional public port and a known busy app:
