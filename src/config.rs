@@ -213,26 +213,41 @@ impl Default for ProcessesCfg {
     }
 }
 
+/// `conf.d` directory that belongs to a config file.
+pub fn conf_dir(path: &Path) -> PathBuf {
+    path.parent().unwrap_or(Path::new("/")).join("conf.d")
+}
+
+/// Config files in merge order: the main file (when present), then `conf.d/*.toml` sorted.
+pub fn layer_files(path: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = vec![];
+    if path.exists() {
+        files.push(path.to_path_buf());
+    } else if path != Path::new(DEFAULT_CONFIG) {
+        bail!("config file {} not found", path.display());
+    }
+    if let Ok(rd) = std::fs::read_dir(conf_dir(path)) {
+        let mut d: Vec<PathBuf> =
+            rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
+        d.sort();
+        files.extend(d);
+    }
+    Ok(files)
+}
+
+/// Deep-merge the given files in order.
+pub fn merged_table(files: &[PathBuf]) -> Result<toml::Table> {
+    let mut merged = toml::Table::new();
+    for f in files {
+        merge(&mut merged, read_table(f)?);
+    }
+    Ok(merged)
+}
+
 impl Config {
     /// Load base file, then merge `<dir>/conf.d/*.toml` (sorted), then env overrides.
     pub fn load(path: &Path) -> Result<Config> {
-        let mut merged = toml::Table::new();
-        if path.exists() {
-            merge(&mut merged, read_table(path)?);
-        } else if path != Path::new(DEFAULT_CONFIG) {
-            bail!("config file {} not found", path.display());
-        }
-        if let Some(dir) = path.parent().map(|d| d.join("conf.d")) {
-            if let Ok(rd) = std::fs::read_dir(&dir) {
-                let mut files: Vec<PathBuf> =
-                    rd.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "toml")).collect();
-                files.sort();
-                for f in files {
-                    merge(&mut merged, read_table(&f)?);
-                }
-            }
-        }
-        let mut cfg: Config = toml::Value::Table(merged).try_into().context("invalid configuration")?;
+        let mut cfg = Config::from_table(merged_table(&layer_files(path)?)?)?;
         if let Ok(v) = std::env::var("SECPIPE_SENTRY_DSN") {
             cfg.sentry.dsn = Some(v);
         }
@@ -242,11 +257,33 @@ impl Config {
         if let Ok(v) = std::env::var("SECPIPE_S3_SECRET_KEY") {
             cfg.s3.secret_key = Some(v);
         }
+        cfg.normalize();
         cfg.validate()?;
         Ok(cfg)
     }
 
-    fn validate(&self) -> Result<()> {
+    /// Defaults + the given (merged) table, without env overrides or validation.
+    pub fn from_table(t: toml::Table) -> Result<Config> {
+        let mut cfg: Config = toml::Value::Table(t).try_into().context("invalid configuration")?;
+        cfg.normalize();
+        Ok(cfg)
+    }
+
+    /// An empty string means "not set", so a later layer can unset an earlier one.
+    fn normalize(&mut self) {
+        fn none_if_empty<T: AsRef<std::ffi::OsStr>>(o: &mut Option<T>) {
+            if o.as_ref().is_some_and(|v| v.as_ref().is_empty()) {
+                *o = None;
+            }
+        }
+        none_if_empty(&mut self.host.name);
+        none_if_empty(&mut self.sentry.dsn);
+        none_if_empty(&mut self.s3.secret_key);
+        none_if_empty(&mut self.s3.secret_key_file);
+        none_if_empty(&mut self.heartbeat.url);
+    }
+
+    pub fn validate(&self) -> Result<()> {
         if let Some(dsn) = &self.sentry.dsn {
             crate::report::sentry::Dsn::parse(dsn).context("sentry.dsn")?;
         }
@@ -255,6 +292,9 @@ impl Config {
                 bail!("s3.enabled requires s3.endpoint and s3.access_key");
             }
             url::Url::parse(&self.s3.endpoint).context("s3.endpoint")?;
+        }
+        if let Some(u) = &self.heartbeat.url {
+            url::Url::parse(u).context("heartbeat.url")?;
         }
         Ok(())
     }
@@ -274,19 +314,22 @@ impl Config {
     /// Effective config with secrets masked, for `secpipe config`.
     pub fn redacted(&self) -> Config {
         let mut c = self.clone();
-        if let Some(d) = &c.sentry.dsn {
-            c.sentry.dsn = Some(match d.split_once('@') {
-                Some((scheme_key, rest)) => {
-                    let scheme = scheme_key.split("://").next().unwrap_or("https");
-                    format!("{scheme}://***@{rest}")
-                }
-                None => "***".into(),
-            });
-        }
+        c.sentry.dsn = c.sentry.dsn.as_deref().map(mask_dsn);
         if c.s3.secret_key.is_some() {
             c.s3.secret_key = Some("***".into());
         }
         c
+    }
+}
+
+/// `https://key@host/1` → `https://***@host/1`
+pub fn mask_dsn(d: &str) -> String {
+    match d.split_once('@') {
+        Some((scheme_key, rest)) => {
+            let scheme = scheme_key.split("://").next().unwrap_or("https");
+            format!("{scheme}://***@{rest}")
+        }
+        None => "***".into(),
     }
 }
 
@@ -320,6 +363,13 @@ mod tests {
         assert_eq!(c.checks.disk.inode_warn_pct, 70);
         assert_eq!(c.host.profile, Profile::Full);
         assert!(c.checks.processes.enabled);
+    }
+
+    #[test]
+    fn empty_string_unsets() {
+        let t: toml::Table = toml::from_str("[sentry]\ndsn = ''\n[heartbeat]\nurl = ''").unwrap();
+        let c = Config::from_table(t).unwrap();
+        assert!(c.sentry.dsn.is_none() && c.heartbeat.url.is_none());
     }
 
     #[test]

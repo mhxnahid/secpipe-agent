@@ -33,7 +33,8 @@ Docker is the only build dependency. Do not install toolchains on the host.
    In check modules import it as `use crate::util::run as sh;` (name clash with `run`).
 5. **Missing prerequisite → `Outcome::skip("reason")`**, not an error, not a panic.
 6. **Config is strict** (`deny_unknown_fields`). Every new key needs: a default in
-   `config.rs`, a line in `config.example.toml`, a row in `docs/CONFIGURATION.md`.
+   `config.rs`, a line in `config.example.toml`, a row in `docs/CONFIGURATION.md`, and,
+   if an operator would set it per host, a prompt in `src/configure.rs`.
 7. **Docs ship with code.** Any new/changed check or finding updates `docs/CHECKS.md`
    (severity, meaning, verify, fix, silence) in the same change.
 8. **Secrets:** never print, log, or commit DSN keys, S3 credentials, or any
@@ -55,6 +56,7 @@ Docker is the only build dependency. Do not install toolchains on the host.
 | `src/procfs.rs` | `/proc` parsing (processes, sockets, netns) |
 | `src/report/{sentry,s3}.rs` | Sentry envelope client; S3 presigned PUT |
 | `src/setup.rs` | `secpipe setup updates` (the only code that mutates a host) |
+| `src/configure.rs` | `secpipe configure`: interactive editor, writes `conf.d/80-configure.toml` |
 | `packaging/` | systemd units (caps), default config, dpkg maintainer scripts |
 
 ## Recipes
@@ -63,7 +65,9 @@ Docker is the only build dependency. Do not install toolchains on the host.
 1. `src/checks/<name>.rs` with `run()`; findings via `o.add(key, Severity, title, details)`,
    context via `o.set("k", value)`.
 2. Config struct with `enabled` in `config.rs`; field in `ChecksCfg`.
-3. Register in `checks::ALL` (set `weekly_only` / `full_only` for expensive work).
+3. Register in `checks::ALL` (set `weekly_only` / `full_only` for expensive work). It then
+   appears in `secpipe configure` automatically; add its main options to
+   `Editor::checks` there.
 4. Unit-test parsers. Run `scripts/build.sh`.
 5. Docs: `docs/CHECKS.md` section, `docs/CONFIGURATION.md`, `config.example.toml`, README
    checks table.

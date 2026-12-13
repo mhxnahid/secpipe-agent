@@ -19,6 +19,10 @@ configuration is assembled and what each key does.
 | `SECPIPE_S3_ACCESS_KEY` | `s3.access_key` |
 | `SECPIPE_S3_SECRET_KEY` | `s3.secret_key` |
 
+An empty string unsets an optional value set by an earlier layer, e.g. `dsn = ""` in a
+later drop-in turns Sentry off (same for `host.name`, `heartbeat.url`, `s3.secret_key`,
+`s3.secret_key_file`).
+
 Unknown keys are rejected with an error that names the key. Inspect the result with
 `secpipe config` (secrets masked).
 
@@ -29,7 +33,12 @@ Unknown keys are rejected with an error that names the key. Inspect the result w
 | `10-fleet.toml` | DSN, environment | fleet tooling, identical everywhere |
 | `20-s3.toml` | S3 endpoint/key | fleet tooling |
 | `50-host.toml` | host name, profile, exceptions | per host |
+| `80-configure.toml` | settings changed with `secpipe configure` | the interactive editor |
 | `90-local.toml` | temporary local overrides | humans on the box |
+
+`secpipe configure` writes only the values that differ from all the other files, so fleet
+files keep working underneath it. It warns when a later file (e.g. `90-local.toml`)
+overrides something you just set.
 
 ## `[host]`
 

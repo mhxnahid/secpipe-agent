@@ -147,6 +147,17 @@ secpipe doctor
 apt-get purge secpipe      # should leave nothing behind
 ```
 
+## Testing `secpipe configure`
+
+It's interactive and refuses to run without a terminal. Try it in a throwaway container:
+
+```bash
+docker run --rm -it -v "$PWD/dist":/dist:ro debian:13 \
+  sh -c 'apt-get install -y -qq /dist/secpipe_*_amd64.deb >/dev/null && secpipe configure; cat /etc/secpipe/conf.d/80-configure.toml'
+```
+
+The file-diff logic (`diff`, empty-string unsets) is unit-tested in `src/configure.rs`.
+
 ## Releasing
 
 Releases are built and published by GitHub Actions (`.github/workflows/build.yml`).

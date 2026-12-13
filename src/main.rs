@@ -1,5 +1,6 @@
 mod checks;
 mod config;
+mod configure;
 mod model;
 mod procfs;
 mod report;
@@ -55,6 +56,8 @@ enum Cmd {
     Doctor,
     /// Print the effective configuration (secrets masked)
     Config,
+    /// Interactive setup: Sentry, S3, heartbeat, checks and their options, security updates
+    Configure,
     /// Configure the host
     Setup {
         #[command(subcommand)]
@@ -98,6 +101,7 @@ fn real_main(cli: Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Setup { what: SetupCmd::Updates { auto_reboot } } => setup::updates(auto_reboot.as_deref()),
+        Cmd::Configure => configure::run(&cli.config),
         cmd => {
             let cfg = Config::load(&cli.config)?;
             match cmd {
@@ -119,7 +123,7 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
                 Cmd::Test => test(&cfg),
                 Cmd::Doctor => doctor(&cfg),
-                Cmd::Checks { .. } | Cmd::Setup { .. } => unreachable!(),
+                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Configure => unreachable!(),
             }
         }
     }

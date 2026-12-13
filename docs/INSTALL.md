@@ -30,10 +30,14 @@ architecture, checks it against `SHA256SUMS`, and installs it with `apt-get`:
 ```bash
 curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
 # pin a version:
-curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo SECPIPE_VERSION=0.1.0 sh
+curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo SECPIPE_VERSION=0.2.0 sh
 ```
 
-Then continue at [step 3](#3-point-it-at-sentry). The script is [install.sh](../install.sh).
+When run from a terminal on a host that isn't configured yet, it then starts the interactive
+setup, `secpipe configure`, which covers steps 3–5 (see below); continue at
+[step 6](#6-verify). Without a terminal (cloud-init, CI) or with `SECPIPE_CONFIGURE=0` it
+only installs; continue at [step 3](#3-point-it-at-sentry). The script is
+[install.sh](../install.sh).
 
 **Manual way:** latest release, straight onto the VM:
 
@@ -47,7 +51,7 @@ sha256sum -c --ignore-missing SHA256SUMS     # → secpipe_amd64.deb: OK
 A specific version (pin this in automation so upgrades are deliberate):
 
 ```bash
-VER=0.1.0
+VER=0.2.0
 BASE=https://github.com/mhxnahid/secpipe-agent/releases/download/v$VER
 curl -fsSL -O "$BASE/secpipe_${VER}_${ARCH}.deb" -O "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
@@ -80,6 +84,14 @@ The postinst **enables and starts both timers immediately**. Until a DSN is set,
 complete but report nowhere (findings are still saved locally).
 
 ## 3. Point it at Sentry
+
+**Interactive:** `sudo secpipe configure` asks for everything in steps 3–5: host name,
+Sentry DSN, S3 storage and credentials, heartbeat URL, which checks run and their main
+options, and security-only automatic updates. Re-run it any time to change settings. It
+saves only what you changed, to `/etc/secpipe/conf.d/80-configure.toml` (the S3 secret goes
+to `/etc/secpipe/s3.secret`, mode 600), then offers to run `doctor` and `test`.
+
+**Files** (for automation and fleets, or if you prefer editing): the rest of steps 3–5.
 
 Get the DSN from Sentry: *Settings → Projects → your project → Client Keys (DSN)*. One
 project for all hosts works well; see [OPERATIONS.md](OPERATIONS.md#sentry).

@@ -4,8 +4,10 @@
 #
 #   curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
 #
-# Pin a version:   ... | sudo SECPIPE_VERSION=0.1.0 sh
+# Pin a version:   ... | sudo SECPIPE_VERSION=0.2.0 sh
 # Safe to re-run: upgrades in place, keeps /etc/secpipe.
+# On a fresh, unconfigured host with a terminal it then starts `secpipe configure`
+# (interactive setup). Skip that with SECPIPE_CONFIGURE=0.
 set -eu
 
 main() {
@@ -47,8 +49,25 @@ main() {
 
     echo
     secpipe --version
-    echo "Next: add your Sentry DSN (see docs), then run: sudo secpipe doctor && sudo secpipe test"
     echo "Docs: https://github.com/$repo/blob/main/docs/INSTALL.md"
+
+    if ! secpipe configure --help >/dev/null 2>&1; then
+        echo "Next: add your Sentry DSN (see docs), then run: sudo secpipe doctor && sudo secpipe test"
+    elif configured; then
+        echo "Existing settings kept. To change them: sudo secpipe configure"
+    elif [ "${SECPIPE_CONFIGURE:-1}" != 0 ] && [ -t 1 ] && (exec </dev/tty) 2>/dev/null; then
+        echo
+        # stdin is this script when piped from curl, so read answers from the terminal
+        secpipe configure </dev/tty || echo "secpipe: setup not finished; run it again with: sudo secpipe configure"
+    else
+        echo "Next: sudo secpipe configure   (interactive: Sentry, S3, checks)"
+    fi
+}
+
+# A DSN or a `secpipe configure` drop-in already exists (e.g. an upgrade or fleet tooling).
+configured() {
+    [ -e /etc/secpipe/conf.d/80-configure.toml ] && return 0
+    grep -qsE '^[[:space:]]*dsn[[:space:]]*=[[:space:]]*"[^"]' /etc/secpipe/config.toml /etc/secpipe/conf.d/*.toml
 }
 
 die() {

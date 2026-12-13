@@ -31,7 +31,8 @@ pub struct Check {
     pub name: &'static str,
     pub about: &'static str,
     pub run: fn(&Ctx) -> anyhow::Result<Outcome>,
-    pub enabled: fn(&Config) -> bool,
+    /// The check's `enabled` switch in the config (read by runs, toggled by `secpipe configure`).
+    pub enabled: fn(&mut Config) -> &mut bool,
     /// Only on the weekly schedule.
     pub weekly_only: bool,
     /// Only with profile = "full".
@@ -43,7 +44,7 @@ pub const ALL: &[Check] = &[
         name: "updates",
         about: "security updates applied, unattended-upgrades healthy, reboot/kernel pending",
         run: updates::run,
-        enabled: |c| c.checks.updates.enabled,
+        enabled: |c| &mut c.checks.updates.enabled,
         weekly_only: false,
         full_only: false,
     },
@@ -51,7 +52,7 @@ pub const ALL: &[Check] = &[
         name: "ssh",
         about: "sshd root login and password authentication",
         run: ssh::run,
-        enabled: |c| c.checks.ssh.enabled,
+        enabled: |c| &mut c.checks.ssh.enabled,
         weekly_only: false,
         full_only: false,
     },
@@ -59,7 +60,7 @@ pub const ALL: &[Check] = &[
         name: "network",
         about: "host firewall, Docker ports bypassing ufw, fail2ban, exposed listeners",
         run: network::run,
-        enabled: |c| c.checks.network.enabled,
+        enabled: |c| &mut c.checks.network.enabled,
         weekly_only: false,
         full_only: false,
     },
@@ -67,7 +68,7 @@ pub const ALL: &[Check] = &[
         name: "disk",
         about: "filesystem space and inode usage",
         run: disk::run,
-        enabled: |c| c.checks.disk.enabled,
+        enabled: |c| &mut c.checks.disk.enabled,
         weekly_only: false,
         full_only: false,
     },
@@ -75,15 +76,16 @@ pub const ALL: &[Check] = &[
         name: "processes",
         about: "deleted/fileless binaries, executables in tmp dirs, miners, pool connections, busy unpackaged binaries",
         run: processes::run,
-        enabled: |c| c.checks.processes.enabled,
+        enabled: |c| &mut c.checks.processes.enabled,
         weekly_only: false,
         full_only: false,
     },
 ];
 
 pub fn selected(cfg: &Config, schedule: Schedule) -> Vec<&'static Check> {
+    let mut scratch = cfg.clone(); // `enabled` hands out the switch mutably; read it from a copy
     ALL.iter()
-        .filter(|c| (c.enabled)(cfg))
+        .filter(|c| *(c.enabled)(&mut scratch))
         .filter(|c| !c.weekly_only || schedule == Schedule::Weekly)
         .filter(|c| !c.full_only || cfg.host.profile == Profile::Full)
         .collect()

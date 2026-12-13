@@ -8,8 +8,8 @@ if [ "$1" = "configure" ]; then
         systemctl daemon-reload
         systemctl enable --now secpipe-daily.timer secpipe-weekly.timer >/dev/null
     fi
-    if ! grep -qE '^\s*dsn\s*=' /etc/secpipe/config.toml /etc/secpipe/conf.d/*.toml 2>/dev/null; then
-        echo "secpipe: set sentry.dsn in /etc/secpipe/config.toml, then run: secpipe doctor"
+    if ! grep -qsE '^[[:space:]]*dsn[[:space:]]*=[[:space:]]*"[^"]' /etc/secpipe/config.toml /etc/secpipe/conf.d/*.toml; then
+        echo "secpipe: no Sentry DSN yet. Set up with: sudo secpipe configure"
     fi
 fi
 exit 0

@@ -59,32 +59,33 @@ the problem comes back.
    curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
    ```
 
-   Run the same command to upgrade. Pin a version with `| sudo SECPIPE_VERSION=0.1.0 sh`.
-   Prefer to see what you run? [install.sh](install.sh) is short; manual steps are in
-   [docs/INSTALL.md](docs/INSTALL.md#1-get-the-package).
+2. On a fresh server the installer then starts the **interactive setup**. Pick what you
+   want with the arrow keys and Space:
 
-2. Tell it where to send alerts — your Sentry project's DSN
-   (*Settings → Projects → your project → Client Keys (DSN)*):
+   - **Sentry alerts**: your project's DSN (*Settings → Projects → your project → Client
+     Keys (DSN)*) and the lowest severity to send
+   - **S3 reports** (optional): endpoint, bucket, access key and secret
+   - **Heartbeat** (optional): a URL pinged after every run
+   - **Checks**: tick the ones to run and adjust their options
+   - **Security updates**: turn on automatic security-only updates
 
-   ```bash
-   sudo tee /etc/secpipe/conf.d/10-alerts.toml <<'EOF'
-   [sentry]
-   dsn = "https://<key>@o0.ingest.sentry.io/<project-id>"
-   EOF
-   ```
-
-3. Check everything works:
+   At the end it checks connectivity and can send a test alert to Sentry. Change anything
+   later with:
 
    ```bash
-   sudo secpipe doctor    # all lines should say [ ok ]
-   sudo secpipe test      # a test alert appears in Sentry
+   sudo secpipe configure
    ```
+
+Run the install command again to upgrade; your settings are kept. Pin a version with
+`| sudo SECPIPE_VERSION=0.2.0 sh`, or skip the interactive part with `SECPIPE_CONFIGURE=0`
+(e.g. in cloud-init). Prefer to read what you run? [install.sh](install.sh) is short;
+manual and file-based setup is in [docs/INSTALL.md](docs/INSTALL.md).
 
 That's it. Detailed walkthrough, including S3 reports and many servers:
 [docs/INSTALL.md](docs/INSTALL.md).
 
-**Optional:** turn on automatic *security-only* updates, the single most useful thing for
-an unattended server:
+Automatic *security-only* updates are the single most useful thing for an unattended
+server. If you skipped them in the setup, turn them on with:
 
 ```bash
 sudo secpipe setup updates
@@ -98,6 +99,7 @@ sudo secpipe setup updates
 | `sudo secpipe run` | run all checks now and send alerts |
 | `sudo secpipe check network` | run one check (`secpipe checks` lists them) |
 | `sudo secpipe doctor` | check config, connectivity and schedule |
+| `sudo secpipe configure` | change settings interactively (Sentry, S3, checks, …) |
 | `sudo secpipe config` | show the active settings (secrets hidden) |
 
 Checks run automatically every day around 07:00 and on Sundays around 01:00 (with a
