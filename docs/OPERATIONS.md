@@ -94,9 +94,7 @@ write_files:
       [sentry]
       dsn = "https://<key>@o0.ingest.sentry.io/<project-id>"
 runcmd:
-  - curl -fsSLo /root/secpipe.deb https://github.com/mhxnahid/secpipe-agent/releases/download/v<ver>/secpipe_<ver>_amd64.deb
-  - apt-get install -y /root/secpipe.deb
-  - rm -f /root/secpipe.deb
+  - curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | SECPIPE_VERSION=<ver> sh
 ```
 
 ### Per-host checklist

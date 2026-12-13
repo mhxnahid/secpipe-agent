@@ -166,7 +166,8 @@ attached to the run as the `secpipe-debs` artifact.
 
 4. The workflow checks that the tag matches `Cargo.toml`, builds, and creates the GitHub
    release with `secpipe_<ver>_{amd64,arm64}.deb`, the stable-named
-   `secpipe_{amd64,arm64}.deb` (what `releases/latest/download/` serves) and `SHA256SUMS`.
+   `secpipe_{amd64,arm64}.deb` (what `releases/latest/download/` serves), `SHA256SUMS` and
+   `install.sh` (the one-line installer; test changes to it in a container first).
 
 The Debian `Maintainer` field comes from the repository variable `DEB_MAINTAINER`
 (Settings → Secrets and variables → Actions → Variables), with a built-in fallback. Locally:

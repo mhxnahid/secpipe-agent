@@ -24,7 +24,18 @@ dpkg --print-architecture      # amd64 or arm64
 
 ## 1. Get the package
 
-Latest release, straight onto the VM:
+**Quick way:** steps 1 and 2 in one command. It downloads the `.deb` for this machine's
+architecture, checks it against `SHA256SUMS`, and installs it with `apt-get`:
+
+```bash
+curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
+# pin a version:
+curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo SECPIPE_VERSION=0.1.0 sh
+```
+
+Then continue at [step 3](#3-point-it-at-sentry). The script is [install.sh](../install.sh).
+
+**Manual way:** latest release, straight onto the VM:
 
 ```bash
 ARCH=$(dpkg --print-architecture)
@@ -162,8 +173,11 @@ Then read the first findings in Sentry and act on or silence each one
 
 ## Upgrade
 
+Re-run the install command (or download the new `.deb` as in step 1 and
+`sudo apt-get install ./secpipe_<arch>.deb`):
+
 ```bash
-sudo apt-get install ./secpipe_<new>_amd64.deb
+curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
 ```
 
 Your `config.toml` and `conf.d/` are kept. If `config.toml` was edited and the new

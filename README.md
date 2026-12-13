@@ -52,25 +52,18 @@ the problem comes back.
 
 ## Install
 
-1. Download the latest release for your architecture and verify it:
+1. Download, verify and install (Debian/Ubuntu, amd64 or arm64). This also schedules the
+   daily and weekly checks:
 
    ```bash
-   ARCH=$(dpkg --print-architecture)          # amd64 or arm64
-   BASE=https://github.com/mhxnahid/secpipe-agent/releases/latest/download
-   curl -fsSL -O "$BASE/secpipe_${ARCH}.deb" -O "$BASE/SHA256SUMS"
-   sha256sum -c --ignore-missing SHA256SUMS   # must print: secpipe_<arch>.deb: OK
+   curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
    ```
 
-2. Install it. This also schedules the daily and weekly checks:
+   Run the same command to upgrade. Pin a version with `| sudo SECPIPE_VERSION=0.1.0 sh`.
+   Prefer to see what you run? [install.sh](install.sh) is short; manual steps are in
+   [docs/INSTALL.md](docs/INSTALL.md#1-get-the-package).
 
-   ```bash
-   sudo apt-get install "./secpipe_${ARCH}.deb"
-   ```
-
-   Specific versions are on the [Releases](https://github.com/mhxnahid/secpipe-agent/releases)
-   page. To upgrade later, repeat steps 1–2.
-
-3. Tell it where to send alerts — your Sentry project's DSN
+2. Tell it where to send alerts — your Sentry project's DSN
    (*Settings → Projects → your project → Client Keys (DSN)*):
 
    ```bash
@@ -80,7 +73,7 @@ the problem comes back.
    EOF
    ```
 
-4. Check everything works:
+3. Check everything works:
 
    ```bash
    sudo secpipe doctor    # all lines should say [ ok ]

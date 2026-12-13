@@ -28,6 +28,9 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $v"; exit 1
           fi
 
+      - name: Lint shell scripts
+        run: shellcheck install.sh scripts/build.sh packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
+
       - name: Build (tests + amd64/arm64 static binaries + .deb)
         env:
           DEB_MAINTAINER: ${{ vars.DEB_MAINTAINER || 'mxnwire <45322767+mhxnahid@users.noreply.github.com>' }}
@@ -81,10 +84,11 @@ jobs:
           cp "secpipe_${v}_amd64.deb" secpipe_amd64.deb
           cp "secpipe_${v}_arm64.deb" secpipe_arm64.deb
           sha256sum secpipe_*.deb > SHA256SUMS
+          cp ../install.sh .
           cat SHA256SUMS
           # release notes = this version's CHANGELOG section
           awk -v v="$v" '$0 ~ "^## "v"( |$)" {p=1; next} /^## / {p=0} p' ../CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "secpipe $v" > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --title "secpipe $v" --notes-file notes.md \
-            secpipe_*.deb SHA256SUMS
+            secpipe_*.deb SHA256SUMS install.sh
