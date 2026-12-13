@@ -1,0 +1,120 @@
+# Operations
+
+Running secpipe across many hosts: one-time server-side setup, rollout, triage.
+
+## What you need
+
+| Component | Required | Notes |
+|---|---|---|
+| GlitchTip or Sentry | yes (for alerts) | any Sentry-protocol server; secpipe uses the `store` endpoint with the DSN key |
+| S3-compatible storage | optional | RustFS, MinIO, Garage, Ceph RGW, AWS S3… for full JSON reports |
+
+Hosts need outbound HTTPS to both. Nothing connects *to* the hosts.
+
+## GlitchTip / Sentry
+
+1. Create a project for host security findings (platform: *Other*). One project for all
+   hosts keeps triage in one place; use `host.environment` to separate prod/staging.
+2. Copy its DSN: *Project → Settings → Client Keys (DSN)*.
+3. Alerts: *Project → Settings → Alerts* — email or a webhook (Slack, Discord, Teams,
+   Google Chat…). Recommended: alert on new issues and regressions.
+4. Optional heartbeats per host (GlitchTip: *Uptime Monitors → Heartbeat*, interval ~26h
+   for the daily run). Put the URL in that host's `[heartbeat] url`; you're alerted when a
+   host stops reporting (powered off, agent broken, network blocked).
+
+Useful issue searches: `check:processes`, `host:web-01`, `level:fatal`.
+
+## S3 bucket and agent credential
+
+Bucket layout (default bucket `secpipe`, prefix `reports`):
+
+```
+secpipe/
+  reports/<host>/YYYY/MM/DD/HHMMSS-<schedule>.json   agents write (PutObject)
+  reports/<host>/latest-<schedule>.json              agents write
+  reports/<host>/doctor.txt                          agents write (secpipe doctor)
+  rules/                                             agents read (planned: signed rule bundles)
+  releases/                                          agents read (planned: signed packages)
+```
+
+Give agents a dedicated credential with the least-privilege policy in
+[`deploy/s3-agent-policy.json`](../deploy/s3-agent-policy.json) (standard S3/IAM
+policy JSON, works for RustFS, MinIO and AWS): **write-only** to `reports/*`, **read-only**
+to `rules/*` and `releases/*`. Agents cannot list, read or delete other hosts' reports.
+
+Create the bucket with admin credentials, e.g. with curl's SigV4 support:
+
+```bash
+curl --aws-sigv4 "aws:amz:us-east-1:s3" --user "$ADMIN_KEY:$ADMIN_SECRET" \
+  -X PUT https://s3.example.com/secpipe
+```
+
+Then create the policy and a user/access key bound to it in your storage's console or
+admin CLI (MinIO: `mc admin policy create` + `mc admin user add` + `mc admin policy
+attach`). Store the key pair in your password manager; hosts get it via `20-s3.toml` and
+`/etc/secpipe/s3.secret` ([INSTALL.md §4](INSTALL.md#4-optional-s3-reports)).
+
+Rotate: create a second key, roll it out, delete the old one.
+
+Read a host's latest report (admin credentials):
+
+```bash
+curl -s --aws-sigv4 "aws:amz:us-east-1:s3" --user "$ADMIN_KEY:$ADMIN_SECRET" \
+  https://s3.example.com/secpipe/reports/web-01/latest-daily.json \
+  | jq '.checks[] | {name, status, findings: [.findings[].title]}'
+```
+
+## Fleet rollout
+
+secpipe has no rollout dependency: it's a `.deb` plus TOML drop-ins, so any tool works
+(plain SSH, Ansible, Salt, Puppet, cloud-init, a golden image). Keep fleet-wide settings in
+one file (`10-fleet.toml`: DSN, S3) and per-host settings in `50-host.toml`.
+
+Plain SSH, one host:
+
+```bash
+H=admin@web-01
+scp secpipe_<ver>_amd64.deb 10-fleet.toml "$H":
+ssh "$H" 'sudo apt-get install -y ./secpipe_<ver>_amd64.deb \
+  && sudo install -m 640 10-fleet.toml /etc/secpipe/conf.d/ \
+  && printf "[host]\nname = \"web-01\"\n" | sudo tee /etc/secpipe/conf.d/50-host.toml >/dev/null \
+  && sudo secpipe doctor && sudo secpipe test'
+```
+
+cloud-init (new VMs):
+
+```yaml
+write_files:
+  - path: /etc/secpipe/conf.d/10-fleet.toml
+    permissions: "0640"
+    content: |
+      [sentry]
+      dsn = "https://<key>@glitchtip.example.com/1"
+runcmd:
+  - curl -fsSLo /root/secpipe.deb https://<your-artifact-host>/secpipe_<ver>_amd64.deb
+  - apt-get install -y /root/secpipe.deb
+```
+
+### Per-host checklist
+
+1. `dpkg --print-architecture` → pick the `.deb`.
+2. Install + drop-ins; `secpipe doctor` shows all `[ ok ]`.
+3. `secpipe test` → event visible in GlitchTip.
+4. `secpipe run daily --dry-run` → for every finding decide: fix now, ticket, or silence in
+   `50-host.toml` with a comment saying why.
+
+### Coexisting with other tooling
+
+secpipe installs `secpipe-daily.timer` / `secpipe-weekly.timer` in `/lib/systemd/system`.
+Units with the same names in `/etc/systemd/system` (e.g. from earlier scripts) take
+precedence — remove them before installing. If another tool already manages
+unattended-upgrades, skip `secpipe setup updates`; the `updates` check still monitors it.
+
+## Triage
+
+1. Open the issue; tags give `host` and `check`; the title/fingerprint gives the key.
+2. Look the key up in [CHECKS.md](CHECKS.md) → Verify / Fix / Silence.
+3. Fixed → *Resolve* in GlitchTip (it reopens as a regression if it comes back). Accepted
+   risk → silence in the host's config, then *Resolve*.
+4. `fatal` (miner) → incident: isolate the host at the network level, keep it running for
+   evidence, then investigate.

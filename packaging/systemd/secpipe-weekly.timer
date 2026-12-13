@@ -1,0 +1,10 @@
+[Unit]
+Description=secpipe weekly security checks
+
+[Timer]
+OnCalendar=Sun *-*-* 01:00
+RandomizedDelaySec=4h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

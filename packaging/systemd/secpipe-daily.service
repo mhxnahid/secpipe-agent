@@ -1,0 +1,19 @@
+[Unit]
+Description=secpipe daily security checks
+Documentation=man:secpipe(1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/secpipe run daily
+# Hard caps so checks can never starve a small VM (raise in a drop-in for profile=full)
+MemoryMax=128M
+CPUQuota=50%
+Nice=19
+IOSchedulingClass=idle
+TimeoutStartSec=30min
+# Read-only system; checks only need to read. State goes to /var/lib/secpipe.
+ProtectSystem=full
+NoNewPrivileges=yes
+StateDirectory=secpipe

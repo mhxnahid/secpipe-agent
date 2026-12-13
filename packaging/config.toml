@@ -1,0 +1,22 @@
+# secpipe configuration. Overrides: /etc/secpipe/conf.d/*.toml (merged in name order).
+# Full reference: /usr/share/doc/secpipe/config.example.toml
+
+[host]
+# name = "my-vm"            # default: system hostname (shown as the "host" tag in GlitchTip)
+environment = "production"
+profile = "lite"            # lite (>=1 GB RAM, no full-disk scans) | full
+
+[sentry]
+# GlitchTip project DSN. Can also come from env SECPIPE_SENTRY_DSN.
+# dsn = "https://<key>@glitchtip.example.com/<project-id>"
+min_severity = "warning"    # info | warning | error | fatal
+
+[s3]
+enabled = false
+endpoint = ""                 # e.g. "https://s3.example.com"
+bucket = "secpipe"
+access_key = ""
+secret_key_file = "/etc/secpipe/s3.secret"   # chmod 600
+
+[heartbeat]
+# url = "https://glitchtip.example.com/api/0/organizations/<org>/heartbeat_check/<id>/"

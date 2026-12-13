@@ -1,0 +1,15 @@
+#!/bin/sh
+set -e
+if [ "$1" = "configure" ]; then
+    chmod 0750 /etc/secpipe
+    chmod 0640 /etc/secpipe/config.toml
+    mkdir -p /etc/secpipe/conf.d /var/lib/secpipe
+    if [ -d /run/systemd/system ]; then
+        systemctl daemon-reload
+        systemctl enable --now secpipe-daily.timer secpipe-weekly.timer >/dev/null
+    fi
+    if ! grep -qE '^\s*dsn\s*=' /etc/secpipe/config.toml /etc/secpipe/conf.d/*.toml 2>/dev/null; then
+        echo "secpipe: set sentry.dsn in /etc/secpipe/config.toml, then run: secpipe doctor"
+    fi
+fi
+exit 0

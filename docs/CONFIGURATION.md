@@ -1,0 +1,142 @@
+# Configuration reference
+
+The annotated example with every default is [`config.example.toml`](../config.example.toml)
+(installed at `/usr/share/doc/secpipe/config.example.toml`). This page explains how the
+configuration is assembled and what each key does.
+
+## Load order
+
+1. Built-in defaults (every key has one; an empty config is valid).
+2. Main file: `/etc/secpipe/config.toml`, or the path given with `-c/--config`.
+   A missing *default* path is fine; a missing explicit `--config` path is an error.
+3. Drop-ins: `<config dir>/conf.d/*.toml`, sorted by file name, **deep-merged**:
+   tables merge key by key, scalars and arrays are replaced whole.
+4. Environment variables (highest priority):
+
+| Variable | Sets |
+|---|---|
+| `SECPIPE_SENTRY_DSN` | `sentry.dsn` |
+| `SECPIPE_S3_ACCESS_KEY` | `s3.access_key` |
+| `SECPIPE_S3_SECRET_KEY` | `s3.secret_key` |
+
+Unknown keys are rejected with an error that names the key. Inspect the result with
+`secpipe config` (secrets masked).
+
+### Suggested drop-in naming
+
+| File | Content | Managed by |
+|---|---|---|
+| `10-fleet.toml` | DSN, environment | fleet tooling, identical everywhere |
+| `20-s3.toml` | S3 endpoint/key | fleet tooling |
+| `50-host.toml` | host name, profile, exceptions | per host |
+| `90-local.toml` | temporary local overrides | humans on the box |
+
+## `[host]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | string | system hostname | `host` tag in GlitchTip, S3 path segment |
+| `environment` | string | `"production"` | GlitchTip environment |
+| `profile` | `"lite"` \| `"full"` | `"lite"` | `full` enables heavy weekly scanners (none yet; Phase 3) |
+| `state_dir` | path | `/var/lib/secpipe` | where `last-<schedule>.json` is written |
+
+## `[sentry]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `dsn` | string | unset | GlitchTip/Sentry DSN `https://<key>@<host>/<project-id>`. Unset = no events sent |
+| `min_severity` | `info`\|`warning`\|`error`\|`fatal` | `warning` | findings below this stay in the JSON report only |
+| `timeout_secs` | int | `20` | HTTP timeout for all outbound calls (GlitchTip, S3, heartbeat) |
+
+## `[s3]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | bool | `false` | upload the JSON report after every run |
+| `endpoint` | URL | `""` | e.g. `https://s3.example.com` (required when enabled) |
+| `bucket` | string | `"secpipe"` | |
+| `region` | string | `"us-east-1"` | any value works for RustFS/MinIO |
+| `access_key` | string | `""` | required when enabled |
+| `secret_key` | string | unset | prefer `secret_key_file` |
+| `secret_key_file` | path | `/etc/secpipe/s3.secret` | file containing only the secret (mode 600) |
+| `prefix` | string | `"reports"` | object key prefix |
+| `path_style` | bool | `true` | `https://host/bucket/key`; set `false` for virtual-host style |
+
+Object keys: `<prefix>/<host>/YYYY/MM/DD/HHMMSS-<schedule>.json` (UTC) and
+`<prefix>/<host>/latest-<schedule>.json`. `doctor` writes `<prefix>/<host>/doctor.txt`.
+
+## `[heartbeat]`
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `url` | URL | unset | POSTed after every `run`; use a GlitchTip *Uptime → Heartbeat* monitor so you're alerted when a host stops reporting |
+
+## `[checks.updates]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `reboot_warn_days` | `3` | report `reboot` once `/var/run/reboot-required` is this old |
+| `stale_days` | `3` | report `uu-stale` when unattended-upgrades hasn't logged for this long |
+
+## `[checks.ssh]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `allowed_root_login` | `["no","prohibit-password","without-password","forced-commands-only"]` | accepted `PermitRootLogin` values |
+| `allow_password_auth` | `false` | `true` silences `password-auth` |
+
+## `[checks.network]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `require_firewall` | `true` | report `no-firewall` |
+| `docker_bypass` | `true` | report Docker-published ports that ufw does not allow |
+| `require_fail2ban` | `true` | report SSH-with-passwords without fail2ban |
+| `ignore_ports` | `[]` | TCP ports intentionally exposed; excluded from all network findings |
+
+## `[checks.disk]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `warn_pct` | `90` | space used % threshold |
+| `inode_warn_pct` | `90` | inode used % threshold |
+| `ignore_mounts` | `[]` | exact mount points to skip |
+
+## `[checks.processes]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `suspicious_dirs` | `/tmp /var/tmp /dev/shm /run/shm /dev/mqueue` | executables running from these are reported |
+| `miner_names` | xmrig, kinsing, stratum+tcp, … (see `secpipe config`) | lowercase substrings matched against name + exe + cmdline. Setting this **replaces** the list |
+| `pool_ports` | `3333 4444 5555 7777 14433 14444 45560 45700` | established connections to these remote ports are reported |
+| `cpu_sample_secs` | `5` | CPU sampling window (also the minimum duration of the check) |
+| `cpu_warn_pct` | `90.0` | per-process CPU % (100 = one core) above which unpackaged binaries are reported |
+| `allow_exe` | `[]` | exact exe paths or prefixes ending in `*` that are never reported by this check |
+
+## Examples
+
+Silence an intentional public port and a known busy app:
+
+```toml
+# /etc/secpipe/conf.d/50-host.toml
+[checks.network]
+ignore_ports = [8443]
+
+[checks.processes]
+allow_exe = ["/opt/myapp/*"]
+```
+
+Staging host, only errors and worse go to GlitchTip:
+
+```toml
+[host]
+environment = "staging"
+
+[sentry]
+min_severity = "error"
+```

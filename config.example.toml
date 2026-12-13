@@ -1,0 +1,61 @@
+# secpipe — full configuration reference (all values shown are defaults).
+# Main file: /etc/secpipe/config.toml. Drop-ins: /etc/secpipe/conf.d/*.toml are deep-merged
+# on top in name order, so fleet tooling can ship e.g. 10-dsn.toml and 50-host.toml.
+# Unknown keys are rejected, so typos fail loudly (`secpipe doctor`).
+
+[host]
+# name = "my-vm"                 # default: system hostname; GlitchTip "host" tag
+environment = "production"       # GlitchTip environment
+profile = "lite"                 # lite: >=1 GB RAM, cheap checks only | full: adds heavy weekly scanners
+state_dir = "/var/lib/secpipe"   # last-<schedule>.json reports kept here
+
+[sentry]
+# dsn = "https://<key>@glitchtip.example.com/<project-id>"   # env: SECPIPE_SENTRY_DSN
+min_severity = "warning"         # info | warning | error | fatal; lower ones stay in the JSON report
+timeout_secs = 20
+
+[s3]                             # full JSON reports to any S3-compatible store (RustFS, MinIO, AWS S3, …)
+enabled = false
+endpoint = ""                    # e.g. "https://s3.example.com" (required when enabled)
+bucket = "secpipe"
+region = "us-east-1"             # any value works for RustFS/MinIO
+access_key = ""                  # env: SECPIPE_S3_ACCESS_KEY
+# secret_key = ""                # env: SECPIPE_S3_SECRET_KEY (prefer the file)
+secret_key_file = "/etc/secpipe/s3.secret"
+prefix = "reports"               # objects: <prefix>/<host>/YYYY/MM/DD/HHMMSS-<schedule>.json + latest-<schedule>.json
+path_style = true
+
+[heartbeat]
+# url = ""                       # GlitchTip heartbeat monitor; pinged after every run
+
+[checks.updates]
+enabled = true
+reboot_warn_days = 3             # warn when /var/run/reboot-required is older than this
+stale_days = 3                   # warn when unattended-upgrades hasn't run for this long
+
+[checks.ssh]
+enabled = true
+allowed_root_login = ["no", "prohibit-password", "without-password", "forced-commands-only"]
+allow_password_auth = false
+
+[checks.network]
+enabled = true
+require_firewall = true          # warn if no ufw / nftables / iptables drop policy
+docker_bypass = true             # error when Docker publishes ports ufw doesn't allow
+require_fail2ban = true          # warn if SSH takes passwords and fail2ban isn't running
+ignore_ports = []                # e.g. [8443] for intentionally public ports
+
+[checks.disk]
+enabled = true
+warn_pct = 90
+inode_warn_pct = 90
+ignore_mounts = []               # e.g. ["/mnt/backup"]
+
+[checks.processes]
+enabled = true
+suspicious_dirs = ["/tmp", "/var/tmp", "/dev/shm", "/run/shm", "/dev/mqueue"]
+# miner_names = [ ... ]          # substrings matched against name/exe/cmdline (see `secpipe config`)
+pool_ports = [3333, 4444, 5555, 7777, 14433, 14444, 45560, 45700]
+cpu_sample_secs = 5
+cpu_warn_pct = 90.0              # 100 = one full core
+allow_exe = []                   # exact paths or prefixes ending in '*', e.g. ["/opt/myapp/*"]

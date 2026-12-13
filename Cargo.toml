@@ -1,0 +1,34 @@
+[package]
+name = "secpipe"
+version = "0.1.0"
+edition = "2024"
+description = "Lightweight host security checks reporting to GlitchTip and S3 (RustFS)"
+rust-version = "1.89"
+license = "AGPL-3.0-only"
+authors = ["mxnwire"]
+repository = "https://github.com/mhxnahid/secpipe-agent"
+homepage = "https://github.com/mhxnahid/secpipe-agent"
+readme = "README.md"
+keywords = ["security", "monitoring", "sentry", "glitchtip", "linux"]
+categories = ["command-line-utilities"]
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+nix = { version = "0.32.0", features = ["fs", "user"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
+rusty-s3 = "0.12.0"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+time = { version = "0.3.55", features = ["formatting", "macros"] }
+toml = "1.2.3"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+url = "2.5.9"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

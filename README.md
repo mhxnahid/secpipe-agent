@@ -1,0 +1,181 @@
+# secpipe
+
+**Lightweight security monitoring for Debian and Ubuntu servers.**
+secpipe checks your VMs every day for the problems that actually get Linux servers
+compromised — and alerts you in GlitchTip or Sentry when it finds one.
+
+- **Tiny.** One 2.5 MB binary, ~20–30 MB of RAM for a few seconds a day. Runs fine on 1 GB VMs
+  where ClamAV doesn't fit.
+- **Quiet.** One alert per problem per server. Clean days send nothing.
+- **Actionable.** Every alert says what's wrong and how to fix or silence it.
+- **Read-only.** It looks; it doesn't change your system.
+
+## What it catches
+
+| Area | Examples |
+|---|---|
+| **Compromise signs** | cryptominers (by name or by connections to mining pools), programs running from deleted or in-memory files, executables in `/tmp` or `/dev/shm`, unknown binaries burning CPU — including inside Docker containers |
+| **Exposure** | no firewall; **Docker ports that silently bypass ufw**; SSH root login with a password; password logins without fail2ban |
+| **Patching** | automatic security updates off, broken, or stuck; security updates waiting; reboot pending for days; services still running pre-update code |
+| **Health** | disks or inodes almost full |
+
+Full list with fixes: [docs/CHECKS.md](docs/CHECKS.md).
+
+## What it looks like
+
+On the server:
+
+```
+$ sudo secpipe run --dry-run
+[FINDINGS] updates    (1970 ms)
+    warning Reboot pending for 3 days
+[FINDINGS] ssh        (51 ms)
+    error   Root can log in over SSH with a password
+[FINDINGS] network    (575 ms)
+    error   Docker exposes port(s) 8080 to the network, bypassing ufw
+[   ok   ] disk       (0 ms)
+[FINDINGS] processes  (5005 ms)
+    warning 6 updated binaries still running old code
+```
+
+In GlitchTip / Sentry, each of these becomes an issue tagged with the server name and
+check, with the details and the fix in the message. Resolve it once fixed; it reopens if
+the problem comes back.
+
+## Requirements
+
+- Debian 12/13 or Ubuntu 22.04/24.04 (Proxmox VE hosts work too), with systemd
+- x86_64 or arm64, 1 GB RAM or more
+- A [GlitchTip](https://glitchtip.com) or Sentry project to receive alerts (optional but
+  recommended — without one, results are kept on the server only). secpipe uses the
+  standard Sentry event API; it is tested with GlitchTip.
+
+## Install
+
+1. Download the `.deb` for your architecture (`dpkg --print-architecture`) from the
+   [Releases](https://github.com/mhxnahid/secpipe-agent/releases) page, and check it against `SHA256SUMS`.
+
+2. Install it. This also schedules the daily and weekly checks:
+
+   ```bash
+   sudo apt-get install ./secpipe_0.1.0_amd64.deb
+   ```
+
+3. Tell it where to send alerts — your project's DSN from GlitchTip/Sentry
+   (*Project → Settings → Client Keys*):
+
+   ```bash
+   sudo tee /etc/secpipe/conf.d/10-alerts.toml <<'EOF'
+   [sentry]
+   dsn = "https://<key>@glitchtip.example.com/<project-id>"
+   EOF
+   ```
+
+4. Check everything works:
+
+   ```bash
+   sudo secpipe doctor    # all lines should say [ ok ]
+   sudo secpipe test      # a test alert appears in GlitchTip/Sentry
+   ```
+
+That's it. Detailed walkthrough, including S3 reports and many servers:
+[docs/INSTALL.md](docs/INSTALL.md).
+
+**Optional:** turn on automatic *security-only* updates, the single most useful thing for
+an unattended server:
+
+```bash
+sudo secpipe setup updates
+```
+
+## Everyday use
+
+| Command | What it does |
+|---|---|
+| `sudo secpipe run --dry-run` | run all checks now and show results, send nothing |
+| `sudo secpipe run` | run all checks now and send alerts |
+| `sudo secpipe check network` | run one check (`secpipe checks` lists them) |
+| `sudo secpipe doctor` | check config, connectivity and schedule |
+| `sudo secpipe config` | show the active settings (secrets hidden) |
+
+Checks run automatically every day around 07:00 and on Sundays around 01:00 (with a
+random delay so a fleet doesn't run all at once). Results of the last run are also saved
+in `/var/lib/secpipe/`.
+
+## Silencing something that's intended
+
+Every alert names a setting to silence it. Put exceptions in a file per server, with a
+comment saying why:
+
+```toml
+# /etc/secpipe/conf.d/50-host.toml
+[host]
+name = "web-01"                # how this server appears in alerts
+
+[checks.network]
+ignore_ports = [8443]          # admin panel, intentionally public behind its own auth
+
+[checks.processes]
+allow_exe = ["/opt/myapp/*"]   # our app legitimately uses lots of CPU
+```
+
+All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+## What it sends, and what it changes
+
+- **Changes:** nothing during checks. Only `secpipe setup updates`, which you run
+  yourself, writes apt configuration.
+- **Sends to GlitchTip/Sentry:** for each finding — server name, OS and kernel version,
+  and the finding text. Process findings include the process's command line, which can
+  contain arguments your applications pass. Use `allow_exe` or `min_severity` if that's a
+  concern.
+- **Sends to S3 (only if you enable it):** the full report of each run, including listening
+  ports and public IPs.
+- **Limits:** runs at the lowest CPU and disk priority, capped at 128 MB RAM and half a CPU
+  core by systemd.
+
+## FAQ
+
+**Does it replace an antivirus?**
+No. It doesn't scan files against signature databases. It watches for the behaviour and
+misconfigurations behind most real Linux server compromises, at a fraction of the cost.
+On larger servers you can run it alongside ClamAV.
+
+**Does it work with Docker?**
+Yes. It looks inside containers for miners and suspicious processes, and it specifically
+detects Docker-published ports that your ufw rules don't actually block.
+
+**Can I use it without GlitchTip or Sentry?**
+Yes. Run `secpipe run --dry-run`, read `/var/lib/secpipe/last-daily.json`, or send reports
+to S3-compatible storage. Alerts are what make it hands-off, though.
+
+**What about many servers?**
+Put shared settings (DSN) in one file and copy it to every server with whatever you use
+already — SSH, cloud-init, configuration management. See
+[docs/OPERATIONS.md](docs/OPERATIONS.md).
+
+**How do I remove it?**
+`sudo apt-get remove secpipe` (keeps your config) or `sudo apt-get purge secpipe`.
+
+## Documentation
+
+| | |
+|---|---|
+| [Install guide](docs/INSTALL.md) | step-by-step setup, upgrade, uninstall, troubleshooting |
+| [Configuration](docs/CONFIGURATION.md) | every setting explained |
+| [Checks & alerts](docs/CHECKS.md) | every alert: what it means, how to verify, fix, or silence it |
+| [Operations](docs/OPERATIONS.md) | GlitchTip/Sentry and S3 setup, many servers, triage |
+
+## Contributing
+
+Bug reports, false positives and pull requests are welcome. See
+[CONTRIBUTING.md](CONTRIBUTING.md) and [DEVELOPMENT.md](DEVELOPMENT.md).
+Security issues: [SECURITY.md](SECURITY.md).
+
+## License
+
+Copyright (C) 2026 mxnwire
+
+secpipe is free software: you can redistribute it and/or modify it under the terms of the
+GNU Affero General Public License, version 3, as published by the Free Software Foundation.
+It is distributed WITHOUT ANY WARRANTY. See [LICENSE](LICENSE).
