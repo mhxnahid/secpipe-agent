@@ -35,8 +35,8 @@ Unknown keys are rejected with an error that names the key. Inspect the result w
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `name` | string | system hostname | `host` tag in GlitchTip, S3 path segment |
-| `environment` | string | `"production"` | GlitchTip environment |
+| `name` | string | system hostname | `host` tag in Sentry, S3 path segment |
+| `environment` | string | `"production"` | Sentry environment |
 | `profile` | `"lite"` \| `"full"` | `"lite"` | `full` enables heavy weekly scanners (none yet; Phase 3) |
 | `state_dir` | path | `/var/lib/secpipe` | where `last-<schedule>.json` is written |
 
@@ -44,9 +44,9 @@ Unknown keys are rejected with an error that names the key. Inspect the result w
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `dsn` | string | unset | GlitchTip/Sentry DSN `https://<key>@<host>/<project-id>`. Unset = no events sent |
+| `dsn` | string | unset | Sentry DSN, e.g. `https://<key>@o0.ingest.sentry.io/<project-id>`. Unset = no events sent |
 | `min_severity` | `info`\|`warning`\|`error`\|`fatal` | `warning` | findings below this stay in the JSON report only |
-| `timeout_secs` | int | `20` | HTTP timeout for all outbound calls (GlitchTip, S3, heartbeat) |
+| `timeout_secs` | int | `20` | HTTP timeout for all outbound calls (Sentry, S3, heartbeat) |
 
 ## `[s3]`
 
@@ -55,7 +55,7 @@ Unknown keys are rejected with an error that names the key. Inspect the result w
 | `enabled` | bool | `false` | upload the JSON report after every run |
 | `endpoint` | URL | `""` | e.g. `https://s3.example.com` (required when enabled) |
 | `bucket` | string | `"secpipe"` | |
-| `region` | string | `"us-east-1"` | any value works for RustFS/MinIO |
+| `region` | string | `"us-east-1"` | your AWS region; any value works for most self-hosted stores |
 | `access_key` | string | `""` | required when enabled |
 | `secret_key` | string | unset | prefer `secret_key_file` |
 | `secret_key_file` | path | `/etc/secpipe/s3.secret` | file containing only the secret (mode 600) |
@@ -69,7 +69,8 @@ Object keys: `<prefix>/<host>/YYYY/MM/DD/HHMMSS-<schedule>.json` (UTC) and
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `url` | URL | unset | POSTed after every `run`; use a GlitchTip *Uptime → Heartbeat* monitor so you're alerted when a host stops reporting |
+| `url` | URL | unset | called after every `run`, e.g. a Sentry Cron Monitor check-in URL `https://o0.ingest.sentry.io/api/<project-id>/cron/<slug>/<public-key>/?status=ok`, so you're alerted when a host stops reporting |
+| `method` | `get` \| `post` | `get` | HTTP method for `url` (some heartbeat services need `post`) |
 
 ## `[checks.updates]`
 
@@ -131,7 +132,7 @@ ignore_ports = [8443]
 allow_exe = ["/opt/myapp/*"]
 ```
 
-Staging host, only errors and worse go to GlitchTip:
+Staging host, only errors and worse go to Sentry:
 
 ```toml
 [host]

@@ -1,0 +1,90 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches Cargo.toml version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          if [ "v$v" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match Cargo.toml version $v"; exit 1
+          fi
+
+      - name: Build (tests + amd64/arm64 static binaries + .deb)
+        env:
+          DEB_MAINTAINER: ${{ vars.DEB_MAINTAINER || 'mxnwire <45322767+mhxnahid@users.noreply.github.com>' }}
+        run: scripts/build.sh
+
+      - name: Smoke test on the runner (Ubuntu, amd64)
+        run: |
+          deb=$(ls dist/secpipe_*_amd64.deb)
+          ar p "$deb" data.tar.xz | tar -xJO ./usr/bin/secpipe > "$RUNNER_TEMP/secpipe"
+          chmod +x "$RUNNER_TEMP/secpipe"
+          "$RUNNER_TEMP/secpipe" --version
+          "$RUNNER_TEMP/secpipe" -c config.example.toml config > /dev/null    # example config is valid
+          "$RUNNER_TEMP/secpipe" checks --json | jq -e 'length > 0' > /dev/null
+          sudo "$RUNNER_TEMP/secpipe" -c /dev/null run daily --dry-run      # real checks, nothing sent
+
+      - name: Package install / purge
+        run: |
+          sudo apt-get install -y -q ./dist/secpipe_*_amd64.deb
+          systemctl list-timers 'secpipe-*' --no-pager
+          sudo secpipe -c /dev/null check disk
+          sudo apt-get purge -y -q secpipe
+          test ! -e /etc/secpipe && test ! -e /usr/bin/secpipe
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: secpipe-debs
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: secpipe-debs
+          path: dist
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          cd dist
+          # stable names so /releases/latest/download/<name> always works
+          cp "secpipe_${v}_amd64.deb" secpipe_amd64.deb
+          cp "secpipe_${v}_arm64.deb" secpipe_arm64.deb
+          sha256sum secpipe_*.deb > SHA256SUMS
+          cat SHA256SUMS
+          # release notes = this version's CHANGELOG section
+          awk -v v="$v" '$0 ~ "^## "v"( |$)" {p=1; next} /^## / {p=0} p' ../CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "secpipe $v" > notes.md
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --title "secpipe $v" --notes-file notes.md \
+            secpipe_*.deb SHA256SUMS

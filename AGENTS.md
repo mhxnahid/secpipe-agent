@@ -6,8 +6,8 @@ Humans: start with [README.md](README.md).
 ## What this is
 
 `secpipe`: a static Rust binary that runs read-only security checks on Debian/Ubuntu VMs
-from systemd timers and reports findings to GlitchTip (Sentry protocol) and full JSON
-reports to S3 (RustFS). Built for 1 GB VMs: peak RAM ~20–30 MB, unit cap 128 MB.
+from systemd timers and reports findings to Sentry and full JSON reports to
+S3-compatible storage. Built for 1 GB VMs: peak RAM ~20–30 MB, unit cap 128 MB.
 
 ## Commands
 
@@ -25,7 +25,7 @@ Docker is the only build dependency. Do not install toolchains on the host.
 
 1. **Checks are read-only.** Never write files, change services, or install packages from
    `src/checks/`. Host changes belong in `src/setup.rs` subcommands only.
-2. **Finding keys are a stable API.** `check` + `key` = GlitchTip fingerprint. Don't rename
+2. **Finding keys are a stable API.** `check` + `key` = Sentry fingerprint. Don't rename
    existing keys. New keys: `kebab-case`, variable part after `:` (e.g. `space:/var`).
 3. **No async runtime, no heavy SDKs** (no tokio, aws-sdk, sentry crate). Use `ureq`
    (sync) and `rusty-s3`. Keep the release binary < 5 MB and lite-run RSS < 30 MB.
@@ -36,8 +36,8 @@ Docker is the only build dependency. Do not install toolchains on the host.
    `config.rs`, a line in `config.example.toml`, a row in `docs/CONFIGURATION.md`.
 7. **Docs ship with code.** Any new/changed check or finding updates `docs/CHECKS.md`
    (severity, meaning, verify, fix, silence) in the same change.
-8. **Secrets:** never print, log, or commit DSN keys, S3 secrets, or `~/rustfs/.env`
-   contents. Don't commit `dist/` or `target/`.
+8. **Secrets:** never print, log, or commit DSN keys, S3 credentials, or any
+   deployment's config files. Don't commit `dist/` or `target/`.
 9. **Treat remote hosts as production.** Use `--dry-run` / `check` for testing. Do not run
    `secpipe setup …`, install the `.deb`, or change host config without the user's OK.
 10. **Never place test binaries in `/tmp`** on a host — the `processes` check reports
@@ -53,7 +53,7 @@ Docker is the only build dependency. Do not install toolchains on the host.
 | `src/checks/mod.rs` | registry `ALL`, `Schedule`, `Ctx`, `selected()` |
 | `src/checks/*.rs` | one check each: `pub fn run(ctx: &Ctx) -> anyhow::Result<Outcome>` |
 | `src/procfs.rs` | `/proc` parsing (processes, sockets, netns) |
-| `src/report/{sentry,s3}.rs` | GlitchTip store API client; S3 presigned PUT |
+| `src/report/{sentry,s3}.rs` | Sentry envelope client; S3 presigned PUT |
 | `src/setup.rs` | `secpipe setup updates` (the only code that mutates a host) |
 | `packaging/` | systemd units (caps), default config, dpkg maintainer scripts |
 
@@ -70,14 +70,15 @@ Docker is the only build dependency. Do not install toolchains on the host.
 6. Dry-run on one Debian and one Ubuntu host; report memory peak (see
    `DEVELOPMENT.md#testing-on-a-real-host`).
 
-### Triage a GlitchTip issue
+### Triage a Sentry issue
 Tags give `host` and `check`; fingerprint/title gives the key. Look up the key in
 `docs/CHECKS.md` and follow Verify → Fix/Silence. Silencing = a commented entry in the
 host's `/etc/secpipe/conf.d/50-host.toml`, never a code change.
 
 ### Release
-Bump `version` in `Cargo.toml` → `scripts/build.sh` → dry-run on Debian + Ubuntu →
-`DEVELOPMENT.md#releasing`.
+Bump `version` in `Cargo.toml` + date the `CHANGELOG.md` section → `scripts/build.sh` →
+dry-run on Debian + Ubuntu → commit → `git tag v<ver>` and push it (only with the user's OK);
+GitHub Actions builds and publishes the release. See `DEVELOPMENT.md#releasing`.
 
 ## Definition of done
 

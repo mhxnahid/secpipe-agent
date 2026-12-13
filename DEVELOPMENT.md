@@ -149,18 +149,28 @@ apt-get purge secpipe      # should leave nothing behind
 
 ## Releasing
 
-1. Update `version` in `Cargo.toml` and move the `CHANGELOG.md` entries under the new
-   version.
-2. Build with a real maintainer identity (goes into the Debian control file):
+Releases are built and published by GitHub Actions (`.github/workflows/build.yml`).
+Every push and pull request runs the same build: unit tests, both static binaries, both
+`.deb`s, a smoke test and an install/purge test on an Ubuntu runner. The packages are
+attached to the run as the `secpipe-debs` artifact.
+
+1. Update `version` in `Cargo.toml` and move the `CHANGELOG.md` entries under
+   `## <ver> — YYYY-MM-DD` (that section becomes the release notes).
+2. Dry-run the CI artifact (or a local `scripts/build.sh` build) on one Debian and one
+   Ubuntu host, then install on both and run `secpipe doctor` and `secpipe test`.
+3. Commit, then tag and push:
 
    ```bash
-   DEB_MAINTAINER="Your Name <you@example.com>" scripts/build.sh
+   git tag v<ver> && git push origin main v<ver>
    ```
 
-3. Dry-run on one Debian and one Ubuntu host, then install on both and run
-   `secpipe doctor` and `secpipe test`.
-4. Tag the release (`v<ver>`) and publish `dist/secpipe_<ver>_amd64.deb`,
-   `dist/secpipe_<ver>_arm64.deb` and `dist/SHA256SUMS-<ver>` on the [Releases](https://github.com/mhxnahid/secpipe-agent/releases) page.
+4. The workflow checks that the tag matches `Cargo.toml`, builds, and creates the GitHub
+   release with `secpipe_<ver>_{amd64,arm64}.deb`, the stable-named
+   `secpipe_{amd64,arm64}.deb` (what `releases/latest/download/` serves) and `SHA256SUMS`.
+
+The Debian `Maintainer` field comes from the repository variable `DEB_MAINTAINER`
+(Settings → Secrets and variables → Actions → Variables), with a built-in fallback. Locally:
+`DEB_MAINTAINER="Your Name <you@example.com>" scripts/build.sh`.
 
 ## Documentation map
 
@@ -177,7 +187,7 @@ apt-get purge secpipe      # should leave nothing behind
 
 | Phase | Scope |
 |---|---|
-| 1 ✅ | config, Sentry/GlitchTip, S3 reports, updates/ssh/network/disk/processes, .deb, timers |
+| 1 ✅ | config, Sentry, S3 reports, updates/ssh/network/disk/processes, .deb, timers |
 | 2 | baseline snapshot + diff: cron, systemd units, authorized_keys, sudoers, UID 0, listeners, SUID; dpkg md5sums integrity |
 | 3 | YARA-X (cargo feature) + known-bad hash lists on hot paths (`lite`) / full disk (`full`); signed rule bundles from the `rules/` prefix |
 | 4 | optional ClamAV/Trivy/Lynis integration when installed; signed releases + self-update |

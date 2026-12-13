@@ -19,7 +19,7 @@ escalation via files the agent reads or writes, command injection through proces
 or config, secrets (DSN, S3 keys) leaked to logs or reports, TLS verification bypass.
 
 Out of scope: false negatives in detection heuristics (please open a normal issue with
-details instead), and vulnerabilities in GlitchTip/Sentry or S3 servers themselves.
+details instead), and vulnerabilities in Sentry or S3 servers themselves.
 
 ## Supported versions
 

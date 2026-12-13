@@ -41,7 +41,7 @@ Recommends: unattended-upgrades
 Description: Lightweight host security checks for Debian/Ubuntu
  Checks security updates, SSH, firewall/Docker exposure, disk and suspicious
  processes (miners, deleted/fileless binaries). Reports findings to
- GlitchTip/Sentry and full JSON reports to S3 (RustFS). Static binary,
+ Sentry and full JSON reports to S3-compatible storage. Static binary,
  runs from systemd timers with a 128 MB memory cap.
 CTRL
     dpkg-deb --root-owner-group -Zxz --build $root dist/ >/dev/null

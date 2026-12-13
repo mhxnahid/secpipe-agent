@@ -43,7 +43,7 @@ impl Default for HostCfg {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct SentryCfg {
-    /// GlitchTip/Sentry DSN. Env override: SECPIPE_SENTRY_DSN
+    /// Sentry DSN. Env override: SECPIPE_SENTRY_DSN
     pub dsn: Option<String>,
     /// Findings below this level stay in the report only.
     pub min_severity: Severity,
@@ -87,11 +87,20 @@ impl Default for S3Cfg {
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum HttpMethod {
+    #[default]
+    Get,
+    Post,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(deny_unknown_fields, default)]
 pub struct HeartbeatCfg {
-    /// GlitchTip uptime "heartbeat" monitor URL, pinged after each run.
+    /// Pinged after every run (Sentry Cron Monitor, healthchecks.io, Uptime Kuma push, …).
     pub url: Option<String>,
+    pub method: HttpMethod,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

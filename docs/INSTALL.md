@@ -8,12 +8,12 @@ verified reporting. For many hosts, follow this once to understand it, then see
 
 | Requirement | Detail |
 |---|---|
-| OS | Debian 12/13, Ubuntu 22.04/24.04 (Proxmox VE hosts count as Debian) |
+| OS | Debian 12/13, Ubuntu 22.04/24.04 |
 | CPU | x86_64 (`amd64`) or aarch64 (`arm64`) |
 | RAM | 1 GB minimum. The agent peaks around 20–30 MB; systemd caps it at 128 MB |
 | Init | systemd |
 | Access | root, or a user with `sudo` |
-| Network | outbound HTTPS to the GlitchTip/Sentry host and, if S3 reporting is on, to the S3 endpoint |
+| Network | outbound HTTPS to the Sentry host and, if S3 reporting is on, to the S3 endpoint |
 | Clock | synchronised (NTP). S3 signatures are rejected if the clock is off by more than ~15 minutes |
 
 Check the architecture:
@@ -24,19 +24,34 @@ dpkg --print-architecture      # amd64 or arm64
 
 ## 1. Get the package
 
-Download the `.deb` matching the architecture, and the `SHA256SUMS-<version>` file, from
-the project's [Releases](https://github.com/mhxnahid/secpipe-agent/releases) page. Copy them to the VM (or download there directly) and verify:
+Latest release, straight onto the VM:
 
 ```bash
-sha256sum -c --ignore-missing SHA256SUMS-0.1.0     # → secpipe_0.1.0_amd64.deb: OK
+ARCH=$(dpkg --print-architecture)
+BASE=https://github.com/mhxnahid/secpipe-agent/releases/latest/download
+curl -fsSL -O "$BASE/secpipe_${ARCH}.deb" -O "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS     # → secpipe_amd64.deb: OK
 ```
 
-To build the packages yourself instead, see [DEVELOPMENT.md](../DEVELOPMENT.md#quick-start).
+A specific version (pin this in automation so upgrades are deliberate):
+
+```bash
+VER=0.1.0
+BASE=https://github.com/mhxnahid/secpipe-agent/releases/download/v$VER
+curl -fsSL -O "$BASE/secpipe_${VER}_${ARCH}.deb" -O "$BASE/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+```
+
+Each release has both names (`secpipe_<arch>.deb` and `secpipe_<version>_<arch>.deb`) and
+one `SHA256SUMS` covering them. Don't install if the checksum line doesn't say `OK`.
+
+No internet on the VM? Download on another machine and `scp` the files over. To build the
+packages yourself, see [DEVELOPMENT.md](../DEVELOPMENT.md#quick-start).
 
 ## 2. Install
 
 ```bash
-sudo apt-get install ./secpipe_0.1.0_amd64.deb
+sudo apt-get install "./secpipe_${ARCH}.deb"      # or ./secpipe_<version>_<arch>.deb
 ```
 
 What the package does:
@@ -53,22 +68,22 @@ What the package does:
 The postinst **enables and starts both timers immediately**. Until a DSN is set, runs
 complete but report nowhere (findings are still saved locally).
 
-## 3. Point it at GlitchTip
+## 3. Point it at Sentry
 
-Get the DSN from GlitchTip (or Sentry): *Project → Settings → Client Keys (DSN)*. One
-project for all hosts works well; see [OPERATIONS.md](OPERATIONS.md#glitchtip--sentry).
+Get the DSN from Sentry: *Settings → Projects → your project → Client Keys (DSN)*. One
+project for all hosts works well; see [OPERATIONS.md](OPERATIONS.md#sentry).
 
 Put fleet-wide settings in a drop-in rather than editing `config.toml`:
 
 ```bash
 sudo tee /etc/secpipe/conf.d/10-fleet.toml >/dev/null <<'EOF'
 [sentry]
-dsn = "https://<public-key>@glitchtip.example.com/<project-id>"
+dsn = "https://<public-key>@o0.ingest.sentry.io/<project-id>"
 EOF
 sudo chmod 640 /etc/secpipe/conf.d/10-fleet.toml
 ```
 
-Optional per-host settings (name shown in GlitchTip, profile, exceptions):
+Optional per-host settings (name shown in Sentry, profile, exceptions):
 
 ```bash
 sudo tee /etc/secpipe/conf.d/50-host.toml >/dev/null <<'EOF'
@@ -85,8 +100,8 @@ All options: [CONFIGURATION.md](CONFIGURATION.md).
 
 ## 4. (Optional) S3 reports
 
-Every run can upload its full JSON report to any S3-compatible store (RustFS, MinIO, AWS
-S3, …). One-time bucket and credential setup is in
+Every run can upload its full JSON report to any S3-compatible store (AWS S3, MinIO,
+self-hosted, …). One-time bucket and credential setup is in
 [OPERATIONS.md](OPERATIONS.md#s3-bucket-and-agent-credential). On the VM:
 
 ```bash
@@ -107,13 +122,13 @@ sudo chmod 640 /etc/secpipe/conf.d/20-s3.toml
 
 ```bash
 sudo secpipe setup updates                      # no automatic reboot
-sudo secpipe setup updates --auto-reboot 04:00  # reboot at 04:00 when needed (ignored on Proxmox)
+sudo secpipe setup updates --auto-reboot 04:00  # reboot at 04:00 when an update needs it
 ```
 
 This writes `/etc/apt/apt.conf.d/20auto-upgrades` and
 `/etc/apt/apt.conf.d/52secpipe-unattended-upgrades` (security origins only), installs
-`unattended-upgrades` if missing, and on Proxmox pins ZFS to the Proxmox repo
-(`/etc/apt/preferences.d/proxmox-zfs`). It prints the allowed origins at the end — they
+`unattended-upgrades` if missing, and enables the apt timers. It prints the allowed origins
+at the end — they
 must all be `*-security`.
 
 Skip this step if the host's updates are managed by other tooling; the `updates` check
@@ -124,7 +139,7 @@ still monitors them.
 ```bash
 sudo secpipe config          # effective config, secrets masked
 sudo secpipe doctor          # every line should be [ ok ]
-sudo secpipe test            # one "secpipe test event" in GlitchTip (+ S3 test object)
+sudo secpipe test            # one "secpipe test event" in Sentry (+ S3 test object)
 sudo secpipe run daily --dry-run   # see findings without sending
 sudo systemctl start secpipe-daily.service && journalctl -u secpipe-daily -n 30 --no-pager
 ```
@@ -136,13 +151,13 @@ Expected `doctor` output:
 [ ok ] os: Ubuntu 24.04.5 LTS (ubuntu 24.04)
 [ ok ] host name: web-01
 [ ok ] profile: lite
-[ ok ] glitchtip: https://glitchtip.example.com → http 200
+[ ok ] sentry: https://o0.ingest.sentry.io reachable (http 405), project 123
 [ ok ] s3: https://s3.example.com wrote secpipe/reports/web-01/doctor.txt
 [ ok ] secpipe-daily.timer: active
 [ ok ] secpipe-weekly.timer: active
 ```
 
-Then read the first findings in GlitchTip and act on or silence each one
+Then read the first findings in Sentry and act on or silence each one
 ([CHECKS.md](CHECKS.md) lists every finding with how to verify, fix, or allowlist it).
 
 ## Upgrade
@@ -170,8 +185,9 @@ defaults back.
 
 | Symptom | Cause / fix |
 |---|---|
-| `doctor`: glitchtip FAIL / timeout | No outbound HTTPS to the GlitchTip host. Test: `curl -sI https://<glitchtip-host>/api/0/` |
-| GlitchTip http 401/403 | Wrong DSN key, or project deleted. Copy the DSN again |
+| `doctor`: sentry FAIL / timeout | No outbound HTTPS to the Sentry host. Test: `curl -sI https://<sentry-host>/` |
+| `test`: sentry http 401/403 | Wrong DSN key, key disabled, or project deleted. Copy the DSN again |
+| `test`: sentry http 429 | Sentry rate limit / quota reached for the project |
 | `s3` http 403 `RequestTimeTooSkewed` | Clock off. `timedatectl` → enable NTP |
 | `s3` http 403 `AccessDenied` | Key lacks `s3:PutObject` on `secpipe/reports/*` — check the bucket policy |
 | `error: invalid configuration … unknown field` | Typo in a TOML key. The message names the key; see [CONFIGURATION.md](CONFIGURATION.md) |

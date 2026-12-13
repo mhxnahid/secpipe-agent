@@ -24,7 +24,7 @@ impl Severity {
 pub struct Finding {
     /// Check that produced it (filled in by the runner).
     pub check: String,
-    /// Stable id within the check; part of the GlitchTip fingerprint.
+    /// Stable id within the check; part of the Sentry fingerprint.
     pub key: String,
     pub severity: Severity,
     pub title: String,

@@ -2,13 +2,13 @@
 # Full reference: /usr/share/doc/secpipe/config.example.toml
 
 [host]
-# name = "my-vm"            # default: system hostname (shown as the "host" tag in GlitchTip)
+# name = "my-vm"            # default: system hostname (shown as the "host" tag in Sentry)
 environment = "production"
 profile = "lite"            # lite (>=1 GB RAM, no full-disk scans) | full
 
 [sentry]
-# GlitchTip project DSN. Can also come from env SECPIPE_SENTRY_DSN.
-# dsn = "https://<key>@glitchtip.example.com/<project-id>"
+# Sentry project DSN. Can also come from env SECPIPE_SENTRY_DSN.
+# dsn = "https://<key>@o0.ingest.sentry.io/<project-id>"
 min_severity = "warning"    # info | warning | error | fatal
 
 [s3]
@@ -19,4 +19,6 @@ access_key = ""
 secret_key_file = "/etc/secpipe/s3.secret"   # chmod 600
 
 [heartbeat]
-# url = "https://glitchtip.example.com/api/0/organizations/<org>/heartbeat_check/<id>/"
+# Pinged after every run, e.g. a Sentry Cron Monitor:
+# url = "https://o0.ingest.sentry.io/api/<project-id>/cron/<monitor-slug>/<public-key>/?status=ok"
+# method = "get"

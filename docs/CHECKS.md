@@ -1,12 +1,12 @@
 # Checks and findings reference
 
-Every finding has a stable identity: **check** + **key**. In GlitchTip it is one issue per
+Every finding has a stable identity: **check** + **key**. In Sentry it is one issue per
 host per finding (fingerprint `secpipe / <host> / <check> / <key>`); repeats update the same
 issue. Keys with a `:` suffix carry a variable part (a path, port or mount).
 
-Use this page to triage a GlitchTip issue: find the key, run **Verify** on the host, then
-**Fix** or **Silence**. After fixing, resolve the issue in GlitchTip; if the problem
-returns, GlitchTip reopens it as a regression.
+Use this page to triage a Sentry issue: find the key, run **Verify** on the host, then
+**Fix** or **Silence**. After fixing, resolve the issue in Sentry; if the problem
+returns, Sentry reopens it as a regression.
 
 Run one check on a host without reporting:
 
@@ -35,7 +35,7 @@ Needs: `apt-get`. Skipped on non-apt systems.
 | `uu-errors` | error | `ERROR`/`CRITICAL`/traceback/dpkg errors in the log since yesterday | `grep -E 'ERROR\|CRITICAL' /var/log/unattended-upgrades/unattended-upgrades.log \| tail` | usually a dpkg lock, broken package or conffile prompt: `apt-get -f install`, `dpkg --configure -a` | — |
 | `pending` | warning | security updates are available and unattended-upgrades hasn't run for ≥2 days (or is disabled) | `apt-get -s upgrade \| grep -- -security` | `apt-get upgrade`, then fix why automation didn't | — |
 | `reboot` | warning | `/var/run/reboot-required` older than `reboot_warn_days` | `cat /var/run/reboot-required.pkgs` | reboot in a maintenance window | raise `reboot_warn_days` |
-| `kernel` | warning | newer kernel installed than running (hosts that don't write reboot-required, e.g. Proxmox) | `uname -r; ls /boot/vmlinuz-*` | reboot | — |
+| `kernel` | warning | newer kernel installed than running (on hosts whose kernel packages don't create `/var/run/reboot-required`) | `uname -r; ls /boot/vmlinuz-*` | reboot | — |
 
 ## `ssh`
 
@@ -131,7 +131,7 @@ this shape:
 }
 ```
 
-## GlitchTip event shape
+## Sentry event shape
 
 | Field | Value |
 |---|---|
@@ -144,4 +144,4 @@ this shape:
 | tags | `check`, `host`, `os`, `profile`, `schedule`, `arch` |
 | fingerprint | `["secpipe", host, check, key]` |
 
-Search examples in GlitchTip: `check:processes`, `host:web-01`, `level:fatal`.
+Search examples in Sentry: `check:processes`, `host:web-01`, `level:fatal`.

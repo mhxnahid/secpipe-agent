@@ -14,7 +14,11 @@ pub fn http_agent(timeout_secs: u64) -> ureq::Agent {
         .into()
 }
 
-pub fn heartbeat(agent: &ureq::Agent, url: &str) -> anyhow::Result<u16> {
-    let r = agent.post(url).send_empty()?;
+pub fn heartbeat(agent: &ureq::Agent, cfg: &crate::config::HeartbeatCfg) -> anyhow::Result<u16> {
+    let url = cfg.url.as_deref().unwrap_or_default();
+    let r = match cfg.method {
+        crate::config::HttpMethod::Get => agent.get(url).call()?,
+        crate::config::HttpMethod::Post => agent.post(url).send_empty()?,
+    };
     Ok(r.status().as_u16())
 }

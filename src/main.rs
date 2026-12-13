@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 #[derive(Parser)]
-#[command(name = "secpipe", version, about = "Lightweight host security checks reporting to GlitchTip and S3")]
+#[command(name = "secpipe", version, about = "Lightweight host security checks reporting to Sentry and S3")]
 struct Cli {
     /// Config file (conf.d/*.toml next to it is merged on top)
     #[arg(short, long, default_value = config::DEFAULT_CONFIG, global = true)]
@@ -49,7 +49,7 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
-    /// Send one test event to GlitchTip (and a test object to S3 if enabled)
+    /// Send one test event to Sentry (and a test object to S3 if enabled)
     Test,
     /// Validate config and connectivity
     Doctor,
@@ -64,9 +64,9 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum SetupCmd {
-    /// Enable security-only unattended-upgrades (Debian/Ubuntu/Proxmox)
+    /// Enable security-only unattended-upgrades (Debian/Ubuntu)
     Updates {
-        /// Allow automatic reboot at this time (HH:MM). Ignored on Proxmox.
+        /// Allow automatic reboot at this time (HH:MM) when an update requires it.
         #[arg(long)]
         auto_reboot: Option<String>,
     },
@@ -197,11 +197,11 @@ fn run(cfg: &Config, schedule: Schedule, dry_run: bool, json: bool) -> Result<()
         for f in report.findings().filter(|f| f.severity >= cfg.sentry.min_severity) {
             match s.send(&report, f) {
                 Ok(code) if (200..300).contains(&code) => sent += 1,
-                Ok(code) => problems.push(format!("glitchtip http {code} for {}:{}", f.check, f.key)),
-                Err(e) => problems.push(format!("glitchtip: {e:#}")),
+                Ok(code) => problems.push(format!("sentry http {code} for {}:{}", f.check, f.key)),
+                Err(e) => problems.push(format!("sentry: {e:#}")),
             }
         }
-        eprintln!("glitchtip: {sent} event(s) sent");
+        eprintln!("sentry: {sent} event(s) sent");
     }
     if cfg.s3.enabled {
         match report::s3::S3::new(cfg, &agent).and_then(|s| s.upload_report(&report.host, schedule.as_str(), &body)) {
@@ -209,8 +209,8 @@ fn run(cfg: &Config, schedule: Schedule, dry_run: bool, json: bool) -> Result<()
             Err(e) => problems.push(format!("s3: {e:#}")),
         }
     }
-    if let Some(url) = &cfg.heartbeat.url {
-        match report::heartbeat(&agent, url) {
+    if cfg.heartbeat.url.is_some() {
+        match report::heartbeat(&agent, &cfg.heartbeat) {
             Ok(code) if (200..300).contains(&code) => eprintln!("heartbeat: ok"),
             Ok(code) => problems.push(format!("heartbeat http {code}")),
             Err(e) => problems.push(format!("heartbeat: {e:#}")),
@@ -248,7 +248,7 @@ fn test(cfg: &Config) -> Result<()> {
         title: "secpipe test event".into(),
         details: format!("Delivery test from {} ({}, {}).", report.host, report.os, report.arch),
     };
-    println!("glitchtip: http {}", s.send(&report, &f)?);
+    println!("sentry: http {}", s.send(&report, &f)?);
     if cfg.s3.enabled {
         let s3 = report::s3::S3::new(cfg, &agent)?;
         let key = s3.upload_report(&report.host, "test", &serde_json::to_vec_pretty(&report)?)?;
@@ -270,13 +270,16 @@ fn doctor(cfg: &Config) -> Result<()> {
     line(true, "profile", format!("{:?}", cfg.host.profile).to_lowercase());
     let agent = report::http_agent(cfg.sentry.timeout_secs);
     match &cfg.sentry.dsn {
-        None => line(false, "glitchtip", "sentry.dsn not set".into()),
+        None => line(false, "sentry", "sentry.dsn not set".into()),
         Some(d) => {
+            // Reachability only (TLS + HTTP answer); `secpipe test` proves the key works.
             let dsn = report::sentry::Dsn::parse(d)?;
-            let r = agent.get(&format!("{}/api/0/", dsn.base_url)).call();
-            match r {
-                Ok(r) => line(r.status().is_success(), "glitchtip", format!("{} → http {}", dsn.base_url, r.status().as_u16())),
-                Err(e) => line(false, "glitchtip", format!("{}: {e}", dsn.base_url)),
+            match agent.get(&dsn.envelope_url).call() {
+                Ok(r) => {
+                    let code = r.status().as_u16();
+                    line(code < 500, "sentry", format!("{} reachable (http {code}), project {}", dsn.base_url, dsn.project))
+                }
+                Err(e) => line(false, "sentry", format!("{}: {e}", dsn.base_url)),
             }
         }
     }

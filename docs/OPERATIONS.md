@@ -6,20 +6,23 @@ Running secpipe across many hosts: one-time server-side setup, rollout, triage.
 
 | Component | Required | Notes |
 |---|---|---|
-| GlitchTip or Sentry | yes (for alerts) | any Sentry-protocol server; secpipe uses the `store` endpoint with the DSN key |
-| S3-compatible storage | optional | RustFS, MinIO, Garage, Ceph RGW, AWS S3… for full JSON reports |
+| Sentry | yes (for alerts) | sentry.io, self-hosted Sentry, or any server speaking the Sentry envelope API |
+| S3-compatible storage | optional | AWS S3, MinIO, Garage, Ceph RGW… for full JSON reports |
 
 Hosts need outbound HTTPS to both. Nothing connects *to* the hosts.
 
-## GlitchTip / Sentry
+## Sentry
 
 1. Create a project for host security findings (platform: *Other*). One project for all
    hosts keeps triage in one place; use `host.environment` to separate prod/staging.
 2. Copy its DSN: *Project → Settings → Client Keys (DSN)*.
 3. Alerts: *Project → Settings → Alerts* — email or a webhook (Slack, Discord, Teams,
    Google Chat…). Recommended: alert on new issues and regressions.
-4. Optional heartbeats per host (GlitchTip: *Uptime Monitors → Heartbeat*, interval ~26h
-   for the daily run). Put the URL in that host's `[heartbeat] url`; you're alerted when a
+4. Optional heartbeat per host: create a Sentry *Cron Monitor* (schedule: daily, with a
+   margin of a few hours for the random delay) and put its HTTP check-in URL
+   `https://o0.ingest.sentry.io/api/<project-id>/cron/<monitor-slug>/<public-key>/?status=ok`
+   in that host's `[heartbeat] url`. Any GET/POST heartbeat service works too
+   (healthchecks.io, Uptime Kuma, …; set `method`). You're alerted when a
    host stops reporting (powered off, agent broken, network blocked).
 
 Useful issue searches: `check:processes`, `host:web-01`, `level:fatal`.
@@ -39,7 +42,7 @@ secpipe/
 
 Give agents a dedicated credential with the least-privilege policy in
 [`deploy/s3-agent-policy.json`](../deploy/s3-agent-policy.json) (standard S3/IAM
-policy JSON, works for RustFS, MinIO and AWS): **write-only** to `reports/*`, **read-only**
+policy JSON, works for AWS S3, MinIO and most compatible stores): **write-only** to `reports/*`, **read-only**
 to `rules/*` and `releases/*`. Agents cannot list, read or delete other hosts' reports.
 
 Create the bucket with admin credentials, e.g. with curl's SigV4 support:
@@ -89,17 +92,18 @@ write_files:
     permissions: "0640"
     content: |
       [sentry]
-      dsn = "https://<key>@glitchtip.example.com/1"
+      dsn = "https://<key>@o0.ingest.sentry.io/<project-id>"
 runcmd:
-  - curl -fsSLo /root/secpipe.deb https://<your-artifact-host>/secpipe_<ver>_amd64.deb
+  - curl -fsSLo /root/secpipe.deb https://github.com/mhxnahid/secpipe-agent/releases/download/v<ver>/secpipe_<ver>_amd64.deb
   - apt-get install -y /root/secpipe.deb
+  - rm -f /root/secpipe.deb
 ```
 
 ### Per-host checklist
 
 1. `dpkg --print-architecture` → pick the `.deb`.
 2. Install + drop-ins; `secpipe doctor` shows all `[ ok ]`.
-3. `secpipe test` → event visible in GlitchTip.
+3. `secpipe test` → event visible in Sentry.
 4. `secpipe run daily --dry-run` → for every finding decide: fix now, ticket, or silence in
    `50-host.toml` with a comment saying why.
 
@@ -114,7 +118,7 @@ unattended-upgrades, skip `secpipe setup updates`; the `updates` check still mon
 
 1. Open the issue; tags give `host` and `check`; the title/fingerprint gives the key.
 2. Look the key up in [CHECKS.md](CHECKS.md) → Verify / Fix / Silence.
-3. Fixed → *Resolve* in GlitchTip (it reopens as a regression if it comes back). Accepted
+3. Fixed → *Resolve* in Sentry (it reopens as a regression if it comes back). Accepted
    risk → silence in the host's config, then *Resolve*.
 4. `fatal` (miner) → incident: isolate the host at the network level, keep it running for
    evidence, then investigate.

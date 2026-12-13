@@ -1,4 +1,4 @@
-//! S3 (RustFS) uploads via presigned URLs.
+//! S3 uploads via presigned URLs (any S3-compatible store).
 use crate::config::Config;
 use anyhow::{bail, Context, Result};
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};

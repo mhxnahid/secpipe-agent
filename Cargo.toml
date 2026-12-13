@@ -2,14 +2,14 @@
 name = "secpipe"
 version = "0.1.0"
 edition = "2024"
-description = "Lightweight host security checks reporting to GlitchTip and S3 (RustFS)"
+description = "Lightweight host security checks for Debian/Ubuntu servers, reporting to Sentry and S3"
 rust-version = "1.89"
 license = "AGPL-3.0-only"
 authors = ["mxnwire"]
 repository = "https://github.com/mhxnahid/secpipe-agent"
 homepage = "https://github.com/mhxnahid/secpipe-agent"
 readme = "README.md"
-keywords = ["security", "monitoring", "sentry", "glitchtip", "linux"]
+keywords = ["security", "monitoring", "sentry", "linux", "server"]
 categories = ["command-line-utilities"]
 
 [dependencies]

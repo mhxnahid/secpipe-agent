@@ -2,7 +2,7 @@
 
 **Lightweight security monitoring for Debian and Ubuntu servers.**
 secpipe checks your VMs every day for the problems that actually get Linux servers
-compromised — and alerts you in GlitchTip or Sentry when it finds one.
+compromised — and alerts you in Sentry when it finds one.
 
 - **Tiny.** One 2.5 MB binary, ~20–30 MB of RAM for a few seconds a day. Runs fine on 1 GB VMs
   where ClamAV doesn't fit.
@@ -38,36 +38,45 @@ $ sudo secpipe run --dry-run
     warning 6 updated binaries still running old code
 ```
 
-In GlitchTip / Sentry, each of these becomes an issue tagged with the server name and
+In Sentry, each of these becomes an issue tagged with the server name and
 check, with the details and the fix in the message. Resolve it once fixed; it reopens if
 the problem comes back.
 
 ## Requirements
 
-- Debian 12/13 or Ubuntu 22.04/24.04 (Proxmox VE hosts work too), with systemd
+- Debian 12/13 or Ubuntu 22.04/24.04, with systemd
 - x86_64 or arm64, 1 GB RAM or more
-- A [GlitchTip](https://glitchtip.com) or Sentry project to receive alerts (optional but
-  recommended — without one, results are kept on the server only). secpipe uses the
-  standard Sentry event API; it is tested with GlitchTip.
+- A [Sentry](https://sentry.io) project (SaaS or self-hosted, or any Sentry-compatible
+  server) to receive alerts — optional but recommended; without one, results are kept on
+  the server only
 
 ## Install
 
-1. Download the `.deb` for your architecture (`dpkg --print-architecture`) from the
-   [Releases](https://github.com/mhxnahid/secpipe-agent/releases) page, and check it against `SHA256SUMS`.
+1. Download the latest release for your architecture and verify it:
+
+   ```bash
+   ARCH=$(dpkg --print-architecture)          # amd64 or arm64
+   BASE=https://github.com/mhxnahid/secpipe-agent/releases/latest/download
+   curl -fsSL -O "$BASE/secpipe_${ARCH}.deb" -O "$BASE/SHA256SUMS"
+   sha256sum -c --ignore-missing SHA256SUMS   # must print: secpipe_<arch>.deb: OK
+   ```
 
 2. Install it. This also schedules the daily and weekly checks:
 
    ```bash
-   sudo apt-get install ./secpipe_0.1.0_amd64.deb
+   sudo apt-get install "./secpipe_${ARCH}.deb"
    ```
 
-3. Tell it where to send alerts — your project's DSN from GlitchTip/Sentry
-   (*Project → Settings → Client Keys*):
+   Specific versions are on the [Releases](https://github.com/mhxnahid/secpipe-agent/releases)
+   page. To upgrade later, repeat steps 1–2.
+
+3. Tell it where to send alerts — your Sentry project's DSN
+   (*Settings → Projects → your project → Client Keys (DSN)*):
 
    ```bash
    sudo tee /etc/secpipe/conf.d/10-alerts.toml <<'EOF'
    [sentry]
-   dsn = "https://<key>@glitchtip.example.com/<project-id>"
+   dsn = "https://<key>@o0.ingest.sentry.io/<project-id>"
    EOF
    ```
 
@@ -75,7 +84,7 @@ the problem comes back.
 
    ```bash
    sudo secpipe doctor    # all lines should say [ ok ]
-   sudo secpipe test      # a test alert appears in GlitchTip/Sentry
+   sudo secpipe test      # a test alert appears in Sentry
    ```
 
 That's it. Detailed walkthrough, including S3 reports and many servers:
@@ -125,7 +134,7 @@ All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 - **Changes:** nothing during checks. Only `secpipe setup updates`, which you run
   yourself, writes apt configuration.
-- **Sends to GlitchTip/Sentry:** for each finding — server name, OS and kernel version,
+- **Sends to Sentry:** for each finding — server name, OS and kernel version,
   and the finding text. Process findings include the process's command line, which can
   contain arguments your applications pass. Use `allow_exe` or `min_severity` if that's a
   concern.
@@ -145,7 +154,7 @@ On larger servers you can run it alongside ClamAV.
 Yes. It looks inside containers for miners and suspicious processes, and it specifically
 detects Docker-published ports that your ufw rules don't actually block.
 
-**Can I use it without GlitchTip or Sentry?**
+**Can I use it without Sentry?**
 Yes. Run `secpipe run --dry-run`, read `/var/lib/secpipe/last-daily.json`, or send reports
 to S3-compatible storage. Alerts are what make it hands-off, though.
 
@@ -164,7 +173,7 @@ already — SSH, cloud-init, configuration management. See
 | [Install guide](docs/INSTALL.md) | step-by-step setup, upgrade, uninstall, troubleshooting |
 | [Configuration](docs/CONFIGURATION.md) | every setting explained |
 | [Checks & alerts](docs/CHECKS.md) | every alert: what it means, how to verify, fix, or silence it |
-| [Operations](docs/OPERATIONS.md) | GlitchTip/Sentry and S3 setup, many servers, triage |
+| [Operations](docs/OPERATIONS.md) | Sentry and S3 setup, many servers, triage |
 
 ## Contributing
 
