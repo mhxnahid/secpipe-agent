@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0 — 2026-12-13
+
+- Report to a secpipe server (central collector): `secpipe enroll --server … --token …`
+  registers the host and stores a per-host token; each run posts the full report.
+  Unreachable server → reports wait in `<state_dir>/outbox/` (`[server] outbox_max`).
+- `install.sh`: `SECPIPE_SERVER` + `SECPIPE_ENROLL_TOKEN` (+ `SECPIPE_HOST`) install and
+  enroll without questions, then start the first run.
+- `secpipe configure`: "Central server" section (enroll, re-enroll, disconnect).
+- `doctor` checks the server token (`/api/v1/whoami`) and the outbox; `test` sends a test
+  report through the server. A Sentry DSN is no longer required when enrolled.
+
 ## 0.2.0 — 2026-12-13
 
 - `secpipe configure`: interactive setup and editing — host, Sentry DSN and severity, S3

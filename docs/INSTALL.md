@@ -30,7 +30,7 @@ architecture, checks it against `SHA256SUMS`, and installs it with `apt-get`:
 ```bash
 curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
 # pin a version:
-curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo SECPIPE_VERSION=0.2.0 sh
+curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo SECPIPE_VERSION=0.3.0 sh
 ```
 
 When run from a terminal on a host that isn't configured yet, it then starts the interactive
@@ -38,6 +38,17 @@ setup, `secpipe configure`, which covers steps 3–5 (see below); continue at
 [step 6](#6-verify). Without a terminal (cloud-init, CI) or with `SECPIPE_CONFIGURE=0` it
 only installs; continue at [step 3](#3-point-it-at-sentry). The script is
 [install.sh](../install.sh).
+
+**With a secpipe server:** add the server URL and an enroll token (from the server's admin
+UI) and the installer enrolls the host instead of asking questions; skip to
+[step 5](#5-optional-security-only-automatic-updates):
+
+```bash
+curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh \
+  | sudo SECPIPE_SERVER=https://secpipe.example.com SECPIPE_ENROLL_TOKEN=spe_… SECPIPE_HOST=web-01 sh
+```
+
+On an existing install: `sudo secpipe enroll --server https://secpipe.example.com --token spe_…`.
 
 **Manual way:** latest release, straight onto the VM:
 
@@ -51,7 +62,7 @@ sha256sum -c --ignore-missing SHA256SUMS     # → secpipe_amd64.deb: OK
 A specific version (pin this in automation so upgrades are deliberate):
 
 ```bash
-VER=0.2.0
+VER=0.3.0
 BASE=https://github.com/mhxnahid/secpipe-agent/releases/download/v$VER
 curl -fsSL -O "$BASE/secpipe_${VER}_${ARCH}.deb" -O "$BASE/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS

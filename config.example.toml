@@ -29,6 +29,12 @@ path_style = true
 # url = ""                       # pinged after every run, e.g. a Sentry Cron Monitor check-in URL
 method = "get"                   # get | post
 
+[server]                         # secpipe server (central collector); `secpipe enroll` sets this up
+# url = "https://secpipe.example.com"
+# token = ""                     # env: SECPIPE_SERVER_TOKEN (prefer the file)
+token_file = "/etc/secpipe/server.token"
+outbox_max = 30                  # reports kept for re-sending while the server is unreachable
+
 [checks.updates]
 enabled = true
 reboot_warn_days = 3             # warn when /var/run/reboot-required is older than this

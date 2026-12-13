@@ -44,7 +44,7 @@ pub fn run(path: &Path) -> Result<()> {
     let others: Vec<PathBuf> = files.iter().filter(|f| **f != ours).cloned().collect();
     let cfg = Config::from_table(config::merged_table(&files)?).context("fix the file named above, then re-run")?;
     let base = Config::from_table(config::merged_table(&others)?)?;
-    let first_run = !ours.exists() && cfg.sentry.dsn.is_none();
+    let first_run = !ours.exists() && cfg.sentry.dsn.is_none() && cfg.server.url.is_none();
     let mut e = Editor { t: ColorfulTheme::default(), cfg, base, s3_secret: None, dirty: false };
 
     eprintln!("secpipe configure — changes are saved to {}", ours.display());
@@ -57,16 +57,22 @@ pub fn run(path: &Path) -> Result<()> {
 
     if first_run {
         e.host()?;
-        e.sentry()?;
-        e.s3()?;
+        if e.confirm("Report to a secpipe server (central collector for many hosts)?", false)? {
+            e.server(path)?;
+        }
+        if e.cfg.server.url.is_none() {
+            e.sentry()?;
+            e.s3()?;
+        }
         e.heartbeat()?;
         e.checks()?;
     }
 
-    let mut cursor = if first_run { 6 } else { 0 };
+    let mut cursor = if first_run { 7 } else { 0 };
     loop {
         let items = [
             format!("Host              {}", e.host_summary()),
+            format!("Central server    {}", e.server_summary()),
             format!("Sentry alerts     {}", e.sentry_summary()),
             format!("S3 reports        {}", e.s3_summary()),
             format!("Heartbeat         {}", e.heartbeat_summary()),
@@ -83,12 +89,13 @@ pub fn run(path: &Path) -> Result<()> {
         cursor = pick.unwrap_or(cursor);
         match pick {
             Some(0) => e.host()?,
-            Some(1) => e.sentry()?,
-            Some(2) => e.s3()?,
-            Some(3) => e.heartbeat()?,
-            Some(4) => e.checks()?,
-            Some(5) => e.security_updates()?,
-            Some(6) => match e.save(path, &ours) {
+            Some(1) => e.server(path)?,
+            Some(2) => e.sentry()?,
+            Some(3) => e.s3()?,
+            Some(4) => e.heartbeat()?,
+            Some(5) => e.checks()?,
+            Some(6) => e.security_updates()?,
+            Some(7) => match e.save(path, &ours) {
                 Ok(()) => return e.after_save(path),
                 Err(err) => eprintln!("\nnot saved: {err:#}\n"),
             },
@@ -120,6 +127,46 @@ impl Editor {
         )?;
         self.cfg.host.profile = if p == 1 { Profile::Full } else { Profile::Lite };
         self.dirty = true;
+        Ok(())
+    }
+
+    /// Enrollment applies immediately (writes the token and conf.d/05-server.toml).
+    fn server(&mut self, path: &Path) -> Result<()> {
+        let dropin = config::conf_dir(path).join("05-server.toml");
+        if let Some(u) = self.cfg.server.url.clone() {
+            eprintln!("Enrolled with {u}.");
+            let i = self.select("Central server", &["Keep as is", "Enroll again (new token or another server)", "Disconnect from the server"], 0)?;
+            match i {
+                1 => {}
+                2 => {
+                    if self.confirm("Stop sending reports to the server? (removes 05-server.toml and the host token)", false)? {
+                        let _ = std::fs::remove_file(&dropin);
+                        if let Some(f) = &self.cfg.server.token_file {
+                            let _ = std::fs::remove_file(f);
+                        }
+                        self.cfg.server.url = None;
+                        self.base.server.url = None;
+                        eprintln!("disconnected; revoke the host in the server's admin UI as well");
+                    }
+                    return Ok(());
+                }
+                _ => return Ok(()),
+            }
+        } else {
+            eprintln!("A secpipe server collects reports from many hosts and sends the alerts for them.\nYou need its URL and an enroll token from its admin UI (Clients → <client> → Enroll tokens).");
+        }
+        let url = self.text("Server URL (e.g. https://secpipe.example.com)", &self.cfg.server.url.clone().unwrap_or_default(), valid_http_url)?;
+        let token = self.text("Enroll token (spe_…)", "", required)?;
+        let name = self.text("Host name to register", &self.cfg.host_name(), required)?;
+        match crate::enroll(path, &url, &token, Some(&name)) {
+            Ok(_) => {
+                let u = url.trim_end_matches('/').to_string();
+                self.cfg.server.url = Some(u.clone());
+                self.base.server.url = Some(u);
+            }
+            Err(err) => eprintln!("enroll failed: {err:#}"),
+        }
+        eprintln!();
         Ok(())
     }
 
@@ -350,6 +397,12 @@ impl Editor {
     fn host_summary(&self) -> String {
         format!("{} · {} · {}", self.cfg.host_name(), self.cfg.host.environment, format!("{:?}", self.cfg.host.profile).to_lowercase())
     }
+    fn server_summary(&self) -> String {
+        match &self.cfg.server.url {
+            Some(u) => format!("enrolled · {u}"),
+            None => "not enrolled".into(),
+        }
+    }
     fn sentry_summary(&self) -> String {
         match &self.cfg.sentry.dsn {
             Some(d) => format!("{} · ≥ {}", config::mask_dsn(d), self.cfg.sentry.min_severity.as_str()),
@@ -473,7 +526,7 @@ fn leaf_keys(t: &toml::Table, prefix: &str) -> Vec<String> {
 }
 
 /// Atomic write (temp file + rename) with the given mode.
-fn write_file(path: &Path, data: &[u8], mode: u32) -> Result<()> {
+pub fn write_file(path: &Path, data: &[u8], mode: u32) -> Result<()> {
     let tmp = path.with_extension("tmp-secpipe");
     let mut f = std::fs::OpenOptions::new()
         .write(true)

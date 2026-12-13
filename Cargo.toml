@@ -1,6 +1,6 @@
 [package]
 name = "secpipe"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Lightweight host security checks for Debian/Ubuntu servers, reporting to Sentry and S3"
 rust-version = "1.89"
@@ -14,7 +14,7 @@ categories = ["command-line-utilities"]
 
 [dependencies]
 anyhow = "1.0.105"
-clap = { version = "4.6.10", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
 dialoguer = { version = "0.12", default-features = false, features = ["password"] }
 nix = { version = "0.32.0", features = ["fs", "signal", "user"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "tls12"] }

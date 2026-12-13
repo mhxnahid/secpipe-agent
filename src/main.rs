@@ -58,6 +58,18 @@ enum Cmd {
     Config,
     /// Interactive setup: Sentry, S3, heartbeat, checks and their options, security updates
     Configure,
+    /// Register this host with a secpipe server (central collector)
+    Enroll {
+        /// Server base URL, e.g. https://secpipe.example.com
+        #[arg(long, env = "SECPIPE_SERVER")]
+        server: String,
+        /// Enroll token from the server's admin UI
+        #[arg(long, env = "SECPIPE_ENROLL_TOKEN", hide_env_values = true)]
+        token: String,
+        /// Host name to register (default: this machine's hostname)
+        #[arg(long, env = "SECPIPE_HOST")]
+        name: Option<String>,
+    },
     /// Configure the host
     Setup {
         #[command(subcommand)]
@@ -102,6 +114,7 @@ fn real_main(cli: Cli) -> Result<()> {
         }
         Cmd::Setup { what: SetupCmd::Updates { auto_reboot } } => setup::updates(auto_reboot.as_deref()),
         Cmd::Configure => configure::run(&cli.config),
+        Cmd::Enroll { server, token, name } => enroll(&cli.config, &server, &token, name.as_deref()).map(|_| ()),
         cmd => {
             let cfg = Config::load(&cli.config)?;
             match cmd {
@@ -123,7 +136,7 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
                 Cmd::Test => test(&cfg),
                 Cmd::Doctor => doctor(&cfg),
-                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Configure => unreachable!(),
+                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Configure | Cmd::Enroll { .. } => unreachable!(),
             }
         }
     }
@@ -207,6 +220,17 @@ fn run(cfg: &Config, schedule: Schedule, dry_run: bool, json: bool) -> Result<()
         }
         eprintln!("sentry: {sent} event(s) sent");
     }
+    match report::server::Server::new(cfg, &agent) {
+        Ok(Some(srv)) => {
+            let outbox = report::server::Outbox::new(&cfg.host.state_dir, cfg.server.outbox_max);
+            match report::server::deliver(&srv, &outbox, schedule.as_str(), &body) {
+                Ok(m) => eprintln!("server: {m}"),
+                Err(e) => problems.push(format!("server: {e:#}")),
+            }
+        }
+        Ok(None) => {}
+        Err(e) => problems.push(format!("server: {e:#}")),
+    }
     if cfg.s3.enabled {
         match report::s3::S3::new(cfg, &agent).and_then(|s| s.upload_report(&report.host, schedule.as_str(), &body)) {
             Ok(key) => eprintln!("s3: uploaded {key}"),
@@ -243,8 +267,6 @@ fn test(cfg: &Config) -> Result<()> {
     let agent = report::http_agent(cfg.sentry.timeout_secs);
     let mut report = new_report(cfg, Schedule::Daily);
     report.schedule = "test".into();
-    let dsn = cfg.sentry.dsn.as_ref().context("sentry.dsn is not set")?;
-    let s = report::sentry::Sentry { dsn: report::sentry::Dsn::parse(dsn)?, agent: &agent };
     let f = model::Finding {
         check: "test".into(),
         key: "test".into(),
@@ -252,13 +274,66 @@ fn test(cfg: &Config) -> Result<()> {
         title: "secpipe test event".into(),
         details: format!("Delivery test from {} ({}, {}).", report.host, report.os, report.arch),
     };
-    println!("sentry: http {}", s.send(&report, &f)?);
+    let srv = report::server::Server::new(cfg, &agent)?;
+    if cfg.sentry.dsn.is_none() && srv.is_none() {
+        anyhow::bail!("nothing to test: set sentry.dsn, or enroll with a secpipe server (`secpipe enroll`)");
+    }
+    if let Some(dsn) = &cfg.sentry.dsn {
+        let s = report::sentry::Sentry { dsn: report::sentry::Dsn::parse(dsn)?, agent: &agent };
+        println!("sentry: http {}", s.send(&report, &f)?);
+    }
+    if let Some(srv) = srv {
+        let mut r = new_report(cfg, Schedule::Daily);
+        r.schedule = "test".into();
+        r.checks.push(CheckResult {
+            name: "test".into(),
+            status: Status::Findings,
+            duration_ms: 0,
+            message: None,
+            findings: vec![f.clone()],
+            data: Default::default(),
+        });
+        match srv.send(&serde_json::to_vec(&r)?) {
+            report::server::Delivery::Sent => println!("server: test report accepted by {} (forwarded to the client's Sentry project)", srv.url),
+            report::server::Delivery::Rejected(e) | report::server::Delivery::Failed(e) => anyhow::bail!("server: {e}"),
+        }
+    }
     if cfg.s3.enabled {
         let s3 = report::s3::S3::new(cfg, &agent)?;
         let key = s3.upload_report(&report.host, "test", &serde_json::to_vec_pretty(&report)?)?;
         println!("s3: uploaded {key}");
     }
     Ok(())
+}
+
+/// Register with a secpipe server; writes the host token and `conf.d/05-server.toml`.
+fn enroll(path: &std::path::Path, server: &str, token: &str, name: Option<&str>) -> Result<report::server::Enrolled> {
+    if path == std::path::Path::new(config::DEFAULT_CONFIG) && !util::is_root() {
+        anyhow::bail!("run as root: sudo secpipe enroll …");
+    }
+    let url = url::Url::parse(server.trim()).context("--server must be a URL like https://secpipe.example.com")?;
+    let url = url.as_str().trim_end_matches('/').to_string();
+    let agent = report::http_agent(20);
+    let e = report::server::enroll(&agent, &url, token, name)?;
+    // token file location from the existing config (default /etc/secpipe/server.token)
+    let cfg = Config::from_table(config::merged_table(&config::layer_files(path)?)?).unwrap_or_default();
+    let token_file = cfg.server.token_file.clone().unwrap_or_else(|| "/etc/secpipe/server.token".into());
+    configure::write_file(&token_file, format!("{}\n", e.token).as_bytes(), 0o600)?;
+    let dropin = config::conf_dir(path).join("05-server.toml");
+    std::fs::create_dir_all(config::conf_dir(path))?;
+    configure::write_file(
+        &dropin,
+        format!(
+            "# Written by `secpipe enroll`. Reports go to this secpipe server; the host token is in\n\
+             # {}. Re-enroll to change it.\n[server]\nurl = \"{url}\"\n",
+            token_file.display()
+        )
+        .as_bytes(),
+        0o640,
+    )?;
+    println!("enrolled with {url} as {}/{}", e.client, e.host);
+    println!("wrote {} and {}", dropin.display(), token_file.display());
+    Ok(e)
 }
 
 fn doctor(cfg: &Config) -> Result<()> {
@@ -273,8 +348,10 @@ fn doctor(cfg: &Config) -> Result<()> {
     line(true, "host name", cfg.host_name());
     line(true, "profile", format!("{:?}", cfg.host.profile).to_lowercase());
     let agent = report::http_agent(cfg.sentry.timeout_secs);
+    let server_mode = cfg.server.url.is_some();
     match &cfg.sentry.dsn {
-        None => line(false, "sentry", "sentry.dsn not set".into()),
+        None if server_mode => println!("[ -- ] sentry: not set here (alerts go through the secpipe server)"),
+        None => line(false, "sentry", "sentry.dsn not set (or enroll with a secpipe server)".into()),
         Some(d) => {
             // Reachability only (TLS + HTTP answer); `secpipe test` proves the key works.
             let dsn = report::sentry::Dsn::parse(d)?;
@@ -286,6 +363,18 @@ fn doctor(cfg: &Config) -> Result<()> {
                 Err(e) => line(false, "sentry", format!("{}: {e}", dsn.base_url)),
             }
         }
+    }
+    match report::server::Server::new(cfg, &agent) {
+        Ok(Some(srv)) => match srv.whoami() {
+            Ok((client, host)) => line(true, "server", format!("{} — enrolled as {client}/{host}", srv.url)),
+            Err(e) => line(false, "server", format!("{}: {e:#}", srv.url)),
+        },
+        Ok(None) => println!("[ -- ] server: not enrolled"),
+        Err(e) => line(false, "server", format!("{e:#}")),
+    }
+    let queued = report::server::Outbox::new(&cfg.host.state_dir, cfg.server.outbox_max).pending().len();
+    if queued > 0 {
+        line(false, "outbox", format!("{queued} report(s) waiting to be sent to the server"));
     }
     if cfg.s3.enabled {
         match report::s3::S3::new(cfg, &agent).and_then(|s| s.check(&cfg.host_name())) {

@@ -18,6 +18,7 @@ configuration is assembled and what each key does.
 | `SECPIPE_SENTRY_DSN` | `sentry.dsn` |
 | `SECPIPE_S3_ACCESS_KEY` | `s3.access_key` |
 | `SECPIPE_S3_SECRET_KEY` | `s3.secret_key` |
+| `SECPIPE_SERVER_TOKEN` | `server.token` |
 
 An empty string unsets an optional value set by an earlier layer, e.g. `dsn = ""` in a
 later drop-in turns Sentry off (same for `host.name`, `heartbeat.url`, `s3.secret_key`,
@@ -30,6 +31,7 @@ Unknown keys are rejected with an error that names the key. Inspect the result w
 
 | File | Content | Managed by |
 |---|---|---|
+| `05-server.toml` | secpipe server URL | `secpipe enroll` |
 | `10-fleet.toml` | DSN, environment | fleet tooling, identical everywhere |
 | `20-s3.toml` | S3 endpoint/key | fleet tooling |
 | `50-host.toml` | host name, profile, exceptions | per host |
@@ -80,6 +82,30 @@ Object keys: `<prefix>/<host>/YYYY/MM/DD/HHMMSS-<schedule>.json` (UTC) and
 |---|---|---|---|
 | `url` | URL | unset | called after every `run`, e.g. a Sentry Cron Monitor check-in URL `https://o0.ingest.sentry.io/api/<project-id>/cron/<slug>/<public-key>/?status=ok`, so you're alerted when a host stops reporting |
 | `method` | `get` \| `post` | `get` | HTTP method for `url` (some heartbeat services need `post`) |
+
+## `[server]`
+
+Report to a secpipe server (a central collector that stores reports, tracks hosts and
+sends alerts for many servers or customers). `secpipe enroll --server <url> --token <enroll-token>`
+writes `url` to `conf.d/05-server.toml` and the host token to `token_file`.
+
+| Key | Type | Default | Meaning |
+|---|---|---|---|
+| `url` | URL | unset | server base URL; unset = no server reporting |
+| `token` | string | unset | host token (env `SECPIPE_SERVER_TOKEN`); prefer `token_file` |
+| `token_file` | path | `/etc/secpipe/server.token` | file holding the host token (mode 600) |
+| `outbox_max` | int | `30` | reports kept in `<state_dir>/outbox/` while the server can't be reached; sent oldest first on the next successful run |
+
+Server reporting works alongside `[sentry]` and `[s3]`; with a server you normally set
+neither on the host, because the server forwards alerts and stores reports.
+
+Protocol (JSON over HTTPS), for anyone implementing a compatible server:
+
+| Request | Body / headers | Response |
+|---|---|---|
+| `POST /api/v1/enroll` | `{token, machine_id, hostname, name?, os, kernel, arch, agent_version}` | `{host, client, token}` |
+| `POST /api/v1/report` | `Authorization: Bearer <host token>`, the report JSON (`secpipe run --json`) | 2xx accepted; 4xx rejected (not retried); 5xx/network error → outbox |
+| `GET /api/v1/whoami` | `Authorization: Bearer <host token>` | `{host, client}` (used by `doctor`) |
 
 ## `[checks.updates]`
 

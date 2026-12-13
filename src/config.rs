@@ -22,6 +22,7 @@ pub struct Config {
     pub sentry: SentryCfg,
     pub s3: S3Cfg,
     pub heartbeat: HeartbeatCfg,
+    pub server: ServerCfg,
     pub checks: ChecksCfg,
 }
 
@@ -101,6 +102,23 @@ pub struct HeartbeatCfg {
     /// Pinged after every run (Sentry Cron Monitor, healthchecks.io, Uptime Kuma push, …).
     pub url: Option<String>,
     pub method: HttpMethod,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ServerCfg {
+    /// secpipe server base URL (central collector). Written by `secpipe enroll`.
+    pub url: Option<String>,
+    /// Host token from enrollment. Prefer token_file. Env override: SECPIPE_SERVER_TOKEN
+    pub token: Option<String>,
+    pub token_file: Option<PathBuf>,
+    /// Reports kept for re-sending while the server is unreachable.
+    pub outbox_max: usize,
+}
+impl Default for ServerCfg {
+    fn default() -> Self {
+        Self { url: None, token: None, token_file: Some("/etc/secpipe/server.token".into()), outbox_max: 30 }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -257,6 +275,9 @@ impl Config {
         if let Ok(v) = std::env::var("SECPIPE_S3_SECRET_KEY") {
             cfg.s3.secret_key = Some(v);
         }
+        if let Ok(v) = std::env::var("SECPIPE_SERVER_TOKEN") {
+            cfg.server.token = Some(v);
+        }
         cfg.normalize();
         cfg.validate()?;
         Ok(cfg)
@@ -281,6 +302,9 @@ impl Config {
         none_if_empty(&mut self.s3.secret_key);
         none_if_empty(&mut self.s3.secret_key_file);
         none_if_empty(&mut self.heartbeat.url);
+        none_if_empty(&mut self.server.url);
+        none_if_empty(&mut self.server.token);
+        none_if_empty(&mut self.server.token_file);
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -295,6 +319,9 @@ impl Config {
         }
         if let Some(u) = &self.heartbeat.url {
             url::Url::parse(u).context("heartbeat.url")?;
+        }
+        if let Some(u) = &self.server.url {
+            url::Url::parse(u).context("server.url")?;
         }
         Ok(())
     }
@@ -311,12 +338,23 @@ impl Config {
         Ok(std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?.trim().to_string())
     }
 
+    pub fn server_token(&self) -> Result<String> {
+        if let Some(t) = &self.server.token {
+            return Ok(t.clone());
+        }
+        let f = self.server.token_file.as_ref().context("server: no token or token_file")?;
+        Ok(std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?.trim().to_string())
+    }
+
     /// Effective config with secrets masked, for `secpipe config`.
     pub fn redacted(&self) -> Config {
         let mut c = self.clone();
         c.sentry.dsn = c.sentry.dsn.as_deref().map(mask_dsn);
         if c.s3.secret_key.is_some() {
             c.s3.secret_key = Some("***".into());
+        }
+        if c.server.token.is_some() {
+            c.server.token = Some("***".into());
         }
         c
     }

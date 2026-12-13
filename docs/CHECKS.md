@@ -100,7 +100,7 @@ this shape:
 
 ```jsonc
 {
-  "agent_version": "0.2.0",
+  "agent_version": "0.3.0",
   "host": "web-01",
   "environment": "production",
   "os": "ubuntu-24.04",

@@ -77,12 +77,23 @@ the problem comes back.
    ```
 
 Run the install command again to upgrade; your settings are kept. Pin a version with
-`| sudo SECPIPE_VERSION=0.2.0 sh`, or skip the interactive part with `SECPIPE_CONFIGURE=0`
+`| sudo SECPIPE_VERSION=0.3.0 sh`, or skip the interactive part with `SECPIPE_CONFIGURE=0`
 (e.g. in cloud-init). Prefer to read what you run? [install.sh](install.sh) is short;
 manual and file-based setup is in [docs/INSTALL.md](docs/INSTALL.md).
 
 That's it. Detailed walkthrough, including S3 reports and many servers:
 [docs/INSTALL.md](docs/INSTALL.md).
+
+**Many servers or customers?** If you run a secpipe server (central collector), enroll
+instead; nothing to answer, no Sentry or S3 credentials on the host:
+
+```bash
+curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh \
+  | sudo SECPIPE_SERVER=https://secpipe.example.com SECPIPE_ENROLL_TOKEN=spe_… sh
+```
+
+The server's admin UI shows this command, token included. Reports wait in a local outbox
+if the server is unreachable.
 
 Automatic *security-only* updates are the single most useful thing for an unattended
 server. If you skipped them in the setup, turn them on with:
@@ -99,7 +110,8 @@ sudo secpipe setup updates
 | `sudo secpipe run` | run all checks now and send alerts |
 | `sudo secpipe check network` | run one check (`secpipe checks` lists them) |
 | `sudo secpipe doctor` | check config, connectivity and schedule |
-| `sudo secpipe configure` | change settings interactively (Sentry, S3, checks, …) |
+| `sudo secpipe configure` | change settings interactively (server, Sentry, S3, checks, …) |
+| `sudo secpipe enroll --server URL --token spe_…` | register with a secpipe server |
 | `sudo secpipe config` | show the active settings (secrets hidden) |
 
 Checks run automatically every day around 07:00 and on Sundays around 01:00 (with a
@@ -135,6 +147,8 @@ All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
   concern.
 - **Sends to S3 (only if you enable it):** the full report of each run, including listening
   ports and public IPs.
+- **Sends to a secpipe server (only if you enroll):** the same full report, plus the
+  machine id and hostname at enrollment.
 - **Limits:** runs at the lowest CPU and disk priority, capped at 128 MB RAM and half a CPU
   core by systemd.
 

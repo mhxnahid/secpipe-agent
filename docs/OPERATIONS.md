@@ -67,6 +67,23 @@ curl -s --aws-sigv4 "aws:amz:us-east-1:s3" --user "$ADMIN_KEY:$ADMIN_SECRET" \
   | jq '.checks[] | {name, status, findings: [.findings[].title]}'
 ```
 
+## Many customers: a secpipe server
+
+With servers for several customers, a secpipe server keeps credentials off the hosts and
+gives you one place to see everything. The agent's side:
+
+- `secpipe enroll` (or the installer with `SECPIPE_SERVER` + `SECPIPE_ENROLL_TOKEN`)
+  registers the host under the customer the enroll token belongs to, and stores a
+  per-host token in `/etc/secpipe/server.token`. Revoking the host on the server cuts it off.
+- Each run posts the full report to the server; the server forwards findings to that
+  customer's Sentry project, stores the report, and alerts when a host stops reporting.
+- No Sentry DSN or S3 key on the host. If the server is unreachable, reports are queued
+  in `/var/lib/secpipe/outbox/` and sent on the next run; `secpipe doctor` shows the backlog.
+- Reinstalling the same machine (same `/etc/machine-id`) and enrolling again keeps its
+  history and replaces its token.
+
+The protocol is documented in [CONFIGURATION.md](CONFIGURATION.md#server).
+
 ## Fleet rollout
 
 secpipe has no rollout dependency: it's a `.deb` plus TOML drop-ins, so any tool works
