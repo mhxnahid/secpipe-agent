@@ -47,7 +47,7 @@ main() {
 
     echo
     secpipe --version
-    echo "Next: put your Sentry DSN in /etc/secpipe/conf.d/, then run: secpipe doctor && secpipe test"
+    echo "Next: add your Sentry DSN (see docs), then run: sudo secpipe doctor && sudo secpipe test"
     echo "Docs: https://github.com/$repo/blob/main/docs/INSTALL.md"
 }
 
