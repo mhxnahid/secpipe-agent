@@ -18,7 +18,7 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Tag matches Cargo.toml version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -51,7 +51,7 @@ jobs:
           sudo apt-get purge -y -q secpipe
           test ! -e /etc/secpipe && test ! -e /usr/bin/secpipe
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: secpipe-debs
           path: dist/
@@ -64,9 +64,9 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: secpipe-debs
           path: dist
