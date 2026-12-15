@@ -3,11 +3,13 @@
 # for CI, tag, wait for the GitHub release, and check its assets.
 #
 # Usage: scripts/release.sh <version> [--test-host user@host]… [--yes]
+#        scripts/release.sh <version> --resume   (tag already pushed: wait for CI, check assets)
 #   <version>      e.g. 0.5.1 (must be newer than Cargo.toml)
 #   --test-host    dry-run the built package on this host before committing (repeatable;
 #                  see scripts/test-host.sh). The release checklist asks for one Debian
 #                  and one Ubuntu host.
 #   --yes          don't ask before pushing
+#   --resume       finish a release whose tag is pushed (e.g. after a network error)
 #
 # Needs: git, docker, gh (logged in), a clean `main` in sync with origin, and the release's
 # entries under "## Unreleased" in CHANGELOG.md. If anything fails before the commit, the
@@ -18,12 +20,13 @@ cd "$(dirname "$0")/.."
 die() { echo "error: $*" >&2; exit 1; }
 step() { printf '\n==> %s\n' "$*"; }
 
-VERSION=; YES=0; HOSTS=()
+VERSION=; YES=0; RESUME=0; HOSTS=()
 while [ $# -gt 0 ]; do
   case $1 in
     --yes|-y) YES=1 ;;
+    --resume) RESUME=1 ;;
     --test-host) HOSTS+=("${2:?--test-host needs user@host}"); shift ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     -*) die "unknown option $1" ;;
     *) [ -z "$VERSION" ] || die "one version only"; VERSION=${1#v} ;;
   esac
@@ -33,6 +36,77 @@ done
 [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "version must look like 1.2.3"
 TAG=v$VERSION
 CURRENT=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+
+# ---------------------------------------------------------------- CI helpers
+wait_ci() { # <sha> <branch or tag>; polls, so a dropped connection doesn't end the wait
+  local id='' state='' fails=0
+  for _ in $(seq 1 60); do
+    id=$(gh run list --workflow build.yml --commit "$1" --event push --json databaseId,headBranch \
+      --jq "[.[] | select(.headBranch == \"$2\")][0].databaseId // empty" 2>/dev/null || true)
+    [ -n "$id" ] && break
+    sleep 5
+  done
+  [ -n "$id" ] || die "no CI run appeared for $2"
+  echo "waiting for https://github.com/$(gh repo view --json nameWithOwner --jq .nameWithOwner)/actions/runs/$id"
+  while :; do
+    if state=$(gh run view "$id" --json status,conclusion --jq '.status + " " + .conclusion' 2>/dev/null); then
+      fails=0
+      case $state in
+        "completed success") break ;;
+        completed*) die "CI ${state#completed } for $2: gh run view $id --log-failed" ;;
+      esac
+    else
+      fails=$((fails + 1))
+      [ $fails -lt 20 ] || die "lost contact with GitHub; finish with: scripts/release.sh $VERSION --resume"
+    fi
+    sleep 20
+  done
+  gh run view "$id" --json jobs --jq '.jobs[] | "  \(.name): \(.conclusion)"'
+}
+
+check_assets() {
+  local assets missing=0 a
+  assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+  for a in "secpipe_${VERSION}_amd64.deb" "secpipe_${VERSION}_arm64.deb" secpipe_amd64.deb secpipe_arm64.deb \
+           SHA256SUMS SHA256SUMS.minisig minisign.pub install.sh "secpipe_${VERSION}_macos_arm64.tar.gz" "secpipe_${VERSION}_macos_arm64.tar.gz.sha256"; do
+    grep -qx "$a" <<<"$assets" || { echo "missing asset: $a"; missing=1; }
+  done
+  [ $missing = 0 ] || die "release $TAG is incomplete"
+  while read -r a; do echo "  $a"; done <<<"$assets"
+  # the signature must verify against the key in this checkout
+  local tmp; tmp=$(mktemp -d)
+  gh release download "$TAG" -p SHA256SUMS -p SHA256SUMS.minisig -D "$tmp"
+  docker run --rm --platform linux/amd64 -v "$tmp":/w:ro -v "$PWD/minisign.pub":/k/minisign.pub:ro "$MINISIGN_IMAGE" -V -p /k/minisign.pub -m /w/SHA256SUMS \
+    || { rm -rf "$tmp"; die "SHA256SUMS signature does not verify against minisign.pub"; }
+  rm -rf "$tmp"
+}
+
+done_msg() {
+  cat <<DONE
+
+released $TAG: $(gh release view "$TAG" --json url --jq .url)
+Next:
+  - hosts: sudo secpipe update          (or SECPIPE_VERSION=$VERSION with install.sh)
+  - fleet with auto-update: set the agent version on the secpipe server
+  - this machine (if built from source): cargo install --path . --locked
+  - add new CHANGELOG entries under "## Unreleased"
+DONE
+}
+
+# keep in sync with .github/workflows/build.yml
+MINISIGN_IMAGE=jedisct1/minisign@sha256:7e50f6eed1996662c553b68f550aa4a45ecc519f40fabd8ff2d5eab4b871b3d3
+
+if [ $RESUME = 1 ]; then
+  for t in git docker gh; do command -v $t >/dev/null || die "$t not found"; done
+  git fetch -q origin --tags
+  sha=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}") || die "tag $TAG not found"
+  step "wait for the $TAG build"
+  wait_ci "$sha" "$TAG"
+  step "check release assets"
+  check_assets
+  done_msg
+  exit 0
+fi
 
 # ---------------------------------------------------------------- preconditions
 for t in git docker gh; do command -v $t >/dev/null || die "$t not found"; done
@@ -79,21 +153,6 @@ if [ $YES = 0 ]; then
   [ "$answer" = y ] || [ "$answer" = Y ] || die "stopped; nothing was pushed"
 fi
 
-# ---------------------------------------------------------------- publish
-wait_ci() { # <sha> <branch or tag>
-  local id=
-  for _ in $(seq 1 60); do
-    id=$(gh run list --workflow build.yml --commit "$1" --event push --json databaseId,headBranch \
-      --jq "[.[] | select(.headBranch == \"$2\")][0].databaseId // empty")
-    [ -n "$id" ] && break
-    sleep 5
-  done
-  [ -n "$id" ] || die "no CI run appeared for $2"
-  echo "waiting for $(gh run view "$id" --json url --jq .url)"
-  gh run watch "$id" --exit-status --interval 20 >/dev/null || die "CI failed for $2: gh run view $id --log-failed"
-  gh run view "$id" --json jobs --jq '.jobs[] | "  \(.name): \(.conclusion)"'
-}
-
 step "commit and push main"
 git add Cargo.toml Cargo.lock CHANGELOG.md
 git commit -q -m "Release $VERSION"
@@ -108,20 +167,5 @@ git push -q origin "$TAG"
 wait_ci "$SHA" "$TAG"
 
 step "check release assets"
-assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
-missing=0
-for a in "secpipe_${VERSION}_amd64.deb" "secpipe_${VERSION}_arm64.deb" secpipe_amd64.deb secpipe_arm64.deb \
-         SHA256SUMS SHA256SUMS.minisig minisign.pub install.sh "secpipe_${VERSION}_macos_arm64.tar.gz" "secpipe_${VERSION}_macos_arm64.tar.gz.sha256"; do
-  grep -qx "$a" <<<"$assets" || { echo "missing asset: $a"; missing=1; }
-done
-[ $missing = 0 ] || die "release $TAG is incomplete"
-while read -r a; do echo "  $a"; done <<<"$assets"
-
-cat <<DONE
-
-released $TAG: $(gh release view "$TAG" --json url --jq .url)
-Next:
-  - hosts: sudo secpipe update          (or SECPIPE_VERSION=$VERSION with install.sh)
-  - this machine (if built from source): cargo install --path . --locked
-  - add new CHANGELOG entries under "## Unreleased"
-DONE
+check_assets
+done_msg

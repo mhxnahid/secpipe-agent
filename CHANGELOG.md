@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `secpipe update --check` on an unsigned release suggests the command with
+  `--allow-unsigned`.
+- `scripts/release.sh`: survives dropped connections while waiting for CI, `--resume`
+  finishes a release whose tag is pushed, and checks the published signature.
+
 ## 0.5.1 — 2026-12-15
 
 - **Signed releases.** `SHA256SUMS` is signed with minisign (`SHA256SUMS.minisig`, key in

@@ -133,7 +133,7 @@ pub fn self_update(check_only: bool, to: Option<&str>, allow_unsigned: bool) -> 
             "available: {current} → {}{}\nrun: sudo secpipe update{}",
             rel.version,
             if rel.signed { " (signed)" } else { " (not signed)" },
-            to.map(|v| format!(" --to {v}")).unwrap_or_default()
+            format!("{}{}", to.map(|v| format!(" --to {v}")).unwrap_or_default(), if rel.signed { "" } else { " --allow-unsigned" })
         );
         return Ok(());
     }
