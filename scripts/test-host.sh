@@ -16,7 +16,7 @@ trap 'rm -rf "$work"' EXIT
 failed=0
 for host in "$@"; do
   echo "== $host"
-  case $(ssh -o BatchMode=yes "$host" uname -m) in
+  case $(ssh -n -o BatchMode=yes "$host" uname -m) in
     x86_64) arch=amd64 ;;
     aarch64) arch=arm64 ;;
     *) echo "unsupported architecture"; failed=1; continue ;;
@@ -24,10 +24,10 @@ for host in "$@"; do
   deb=${SECPIPE_DEB:-dist/secpipe_${VERSION}_${arch}.deb}
   [ -f "$deb" ] || { echo "missing $deb (run scripts/build.sh)"; failed=1; continue; }
   ar p "$deb" data.tar.xz | tar -xJO ./usr/bin/secpipe > "$work/secpipe-$arch"
-  ssh -o BatchMode=yes "$host" 'sudo -n mkdir -p /root/secpipe-dev && sudo -n chmod 700 /root/secpipe-dev'
+  ssh -n -o BatchMode=yes "$host" 'sudo -n mkdir -p /root/secpipe-dev && sudo -n chmod 700 /root/secpipe-dev'
   ssh -o BatchMode=yes "$host" 'sudo -n tee /root/secpipe-dev/secpipe >/dev/null && sudo -n chmod 755 /root/secpipe-dev/secpipe' < "$work/secpipe-$arch"
   # shellcheck disable=SC2016  # expanded on the host
-  if ssh -o BatchMode=yes "$host" 'set -e
+  if ssh -n -o BatchMode=yes "$host" 'set -e
       sudo -n /root/secpipe-dev/secpipe --version
       sudo -n /root/secpipe-dev/secpipe -c /dev/null run --dry-run
       sudo -n systemd-run --quiet --wait --collect -p MemoryMax=128M -p CPUQuota=50% \
@@ -36,6 +36,6 @@ for host in "$@"; do
   else
     echo "FAILED: $host"; failed=1
   fi
-  ssh -o BatchMode=yes "$host" 'sudo -n rm -rf /root/secpipe-dev' || true
+  ssh -n -o BatchMode=yes "$host" 'sudo -n rm -rf /root/secpipe-dev' || true
 done
 exit $failed
