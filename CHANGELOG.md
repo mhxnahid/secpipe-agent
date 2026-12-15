@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-15
 
 - **`secpipe ui`**: terminal browser for `secpipe scan` results (Linux, macOS). Projects,
   findings and details side by side; `r` rescans, `/` filters, `s` sets a minimum
