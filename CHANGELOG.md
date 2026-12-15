@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 — 2026-12-15
 
 - **Signed releases.** `SHA256SUMS` is signed with minisign (`SHA256SUMS.minisig`, key in
   `minisign.pub`, built into the agent). `secpipe update` refuses releases without a valid
