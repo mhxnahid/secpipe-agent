@@ -1,4 +1,4 @@
-//! `apps`: application projects on the host (PHP/Laravel, Node, Python).
+//! `apps`: application projects on the host (PHP/Laravel, Node, Python, Rust).
 //!
 //! Collects each project's package inventory from lockfiles and virtualenvs, so a secpipe
 //! server can match it against vulnerability databases, and flags risky Laravel / `.env`
@@ -21,13 +21,17 @@ const MARKERS: &[&str] = &[
     "composer.json",
     "artisan",
     "package-lock.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "Cargo.lock",
     "poetry.lock",
     "uv.lock",
     "Pipfile.lock",
     "pyproject.toml",
 ];
 /// Directories never descended into during discovery.
-const NO_DESCEND: &[&str] = &["vendor", "node_modules", "storage", "__pycache__", "site-packages"];
+const NO_DESCEND: &[&str] = &["vendor", "node_modules", "storage", "__pycache__", "site-packages", "target"];
 /// Virtualenv directory names inspected inside a project.
 const VENVS: &[&str] = &["venv", ".venv", "env"];
 /// APP_ENV values where APP_DEBUG=true is expected.
@@ -35,7 +39,7 @@ const DEV_ENVS: &[&str] = &["local", "development", "dev", "testing"];
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Package {
-    /// Package URL type: composer, npm, pypi.
+    /// Package URL type: composer, npm, pypi, cargo.
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub name: String,
@@ -47,6 +51,7 @@ pub struct Package {
 #[derive(Debug, Serialize)]
 pub struct Project {
     pub path: String,
+    /// laravel, php, node, python, rust
     pub kinds: Vec<&'static str>,
     pub packages: Vec<Package>,
 }
@@ -79,7 +84,7 @@ fn skipped(p: &Path, cfg: &AppsCfg) -> bool {
 }
 
 /// Explicit paths plus projects discovered under the roots. Returns (sorted dirs, truncated?).
-fn find_projects(cfg: &AppsCfg) -> (Vec<PathBuf>, bool) {
+pub(crate) fn find_projects(cfg: &AppsCfg) -> (Vec<PathBuf>, bool) {
     let mut found: BTreeSet<PathBuf> = cfg
         .paths
         .iter()
@@ -157,7 +162,7 @@ fn read_capped(p: &Path, errors: &mut Vec<String>) -> Option<Vec<u8>> {
 /// (name, version) pairs from one source file.
 type Parsed = anyhow::Result<Vec<(String, String)>>;
 
-fn inspect(dir: &Path, include_dev: bool, errors: &mut Vec<String>) -> Project {
+pub(crate) fn inspect(dir: &Path, include_dev: bool, errors: &mut Vec<String>) -> Project {
     let has = |f: &str| dir.join(f).exists();
     let mut pkgs: BTreeMap<(&'static str, String, String), String> = BTreeMap::new();
     let mut add = |kind: &'static str, source: &str, parsed: Parsed, errors: &mut Vec<String>| match parsed {
@@ -183,6 +188,19 @@ fn inspect(dir: &Path, include_dev: bool, errors: &mut Vec<String>) -> Project {
         if let Some(b) = file(f, errors) {
             add("npm", f, parse_package_lock(&b, include_dev), errors);
         }
+    }
+    if let Some(b) = file("pnpm-lock.yaml", errors) {
+        add("npm", "pnpm-lock.yaml", Ok(parse_pnpm_lock(&String::from_utf8_lossy(&b), include_dev)), errors);
+    }
+    if let Some(b) = file("yarn.lock", errors) {
+        add("npm", "yarn.lock", Ok(parse_yarn_lock(&String::from_utf8_lossy(&b))), errors);
+    }
+    if let Some(b) = file("bun.lock", errors) {
+        add("npm", "bun.lock", Ok(parse_bun_lock(&String::from_utf8_lossy(&b))), errors);
+    }
+    // Rust
+    if let Some(b) = file("Cargo.lock", errors) {
+        add("cargo", "Cargo.lock", parse_cargo_lock(&String::from_utf8_lossy(&b)), errors);
     }
     // Python
     for (f, uv) in [("poetry.lock", false), ("uv.lock", true)] {
@@ -223,11 +241,14 @@ fn inspect(dir: &Path, include_dev: bool, errors: &mut Vec<String>) -> Project {
     if has("composer.json") || has("composer.lock") || has("vendor/composer/installed.json") {
         kinds.push("php");
     }
-    if has("package.json") || has("package-lock.json") {
+    if ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock"].iter().any(|f| has(f)) {
         kinds.push("node");
     }
     if venv_found || !reqs.is_empty() || ["pyproject.toml", "poetry.lock", "uv.lock", "Pipfile.lock", "Pipfile", "manage.py"].iter().any(|f| has(f)) {
         kinds.push("python");
+    }
+    if has("Cargo.lock") {
+        kinds.push("rust");
     }
     Project {
         path: dir.display().to_string(),
@@ -343,6 +364,129 @@ fn parse_package_lock(b: &[u8], include_dev: bool) -> Parsed {
 /// Registry versions only (not git/file/URL specs).
 fn plain_version(v: &str) -> bool {
     !v.is_empty() && !v.contains(':') && !v.contains('/')
+}
+
+/// `name@version` → (name, version); scoped names keep their leading `@`.
+fn split_at_version(spec: &str) -> Option<(&str, &str)> {
+    let i = spec.get(1..)?.rfind('@')? + 1;
+    Some((&spec[..i], &spec[i + 1..]))
+}
+
+fn unquote(s: &str) -> &str {
+    s.trim().trim_matches(|c| c == '"' || c == '\'')
+}
+
+/// pnpm-lock.yaml, lockfile v5 to v9: the keys of the top-level `packages:` map.
+/// v5 `/name/1.2.3_peer`, v6 `/name@1.2.3(peer)`, v9 `name@1.2.3`. Read line by line (the
+/// agent carries no YAML parser). `dev: true` entries (v5/v6) need `include_dev`; v9 does not
+/// mark them, so all of its packages are listed.
+fn parse_pnpm_lock(s: &str, include_dev: bool) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = vec![];
+    let mut in_packages = false;
+    let mut current_is_entry = false;
+    for line in s.lines() {
+        if !line.starts_with(' ') && !line.trim().is_empty() {
+            in_packages = line.trim_end() == "packages:";
+            continue;
+        }
+        if !in_packages {
+            continue;
+        }
+        if let Some(key) = line.strip_prefix("  ").filter(|l| !l.starts_with(' ')).and_then(|l| l.trim_end().strip_suffix(':')) {
+            current_is_entry = false;
+            let key = unquote(key);
+            let key = key.strip_prefix('/').unwrap_or(key);
+            let key = key.split('(').next().unwrap_or("");
+            let pair = match split_at_version(key) {
+                Some(p) => Some(p),
+                None => key.rsplit_once('/'), // v5
+            };
+            if let Some((name, ver)) = pair {
+                let ver = ver.split('_').next().unwrap_or("");
+                if !name.is_empty() && plain_version(ver) && !name.contains(':') {
+                    out.push((name.to_string(), ver.to_string()));
+                    current_is_entry = true;
+                }
+            }
+        } else if current_is_entry && !include_dev && line.trim() == "dev: true" {
+            out.pop();
+            current_is_entry = false;
+        }
+    }
+    out
+}
+
+/// yarn.lock, classic (v1) and berry (v2+). Dev dependencies are not marked: all are listed.
+fn parse_yarn_lock(s: &str) -> Vec<(String, String)> {
+    const LOCAL: &[&str] = &["@workspace:", "@portal:", "@link:", "@file:"];
+    let mut out = vec![];
+    let mut name: Option<String> = None;
+    for line in s.lines() {
+        if !line.starts_with(' ') {
+            name = None;
+            let Some(head) = line.trim_end().strip_suffix(':') else { continue };
+            if head.starts_with('#') || head == "__metadata" {
+                continue;
+            }
+            let spec = unquote(head.split(',').next().unwrap_or(""));
+            if LOCAL.iter().any(|l| spec.contains(l)) {
+                continue;
+            }
+            name = spec.get(1..).and_then(|r| r.find('@')).map(|i| spec[..i + 1].to_string());
+        } else if let Some(rest) = line.strip_prefix("  version") {
+            let ver = unquote(rest.trim_start_matches(':'));
+            if let Some(n) = name.take().filter(|_| plain_version(ver)) {
+                out.push((n, ver.to_string()));
+            }
+        }
+    }
+    out
+}
+
+/// bun.lock (text format, JSON with trailing commas): the first string of each entry in
+/// `"packages"` is `name@version`. The binary `bun.lockb` is not read.
+fn parse_bun_lock(s: &str) -> Vec<(String, String)> {
+    let mut out = vec![];
+    let mut in_packages = false;
+    for line in s.lines() {
+        let t = line.trim();
+        if !in_packages {
+            in_packages = t.starts_with("\"packages\": {");
+            continue;
+        }
+        if t == "}" || t == "}," {
+            break;
+        }
+        let Some(spec) = t.split_once("\": [\"").and_then(|(_, r)| r.split('"').next()) else { continue };
+        if let Some((name, ver)) = split_at_version(spec).filter(|(_, v)| plain_version(v)) {
+            out.push((name.to_string(), ver.to_string()));
+        }
+    }
+    out
+}
+
+/// Cargo.lock: crates from a registry. Workspace members and path/git dependencies have no
+/// registry `source` and are skipped.
+fn parse_cargo_lock(s: &str) -> Parsed {
+    #[derive(Deserialize)]
+    struct Lock {
+        #[serde(default)]
+        package: Vec<Pkg>,
+    }
+    #[derive(Deserialize)]
+    struct Pkg {
+        name: String,
+        #[serde(default)]
+        version: String,
+        #[serde(default)]
+        source: Option<String>,
+    }
+    let l: Lock = toml::from_str(s)?;
+    Ok(l.package
+        .into_iter()
+        .filter(|p| p.source.as_deref().is_some_and(|s| s.starts_with("registry+") || s.starts_with("sparse+")))
+        .map(|p| (p.name, p.version))
+        .collect())
 }
 
 fn parse_toml_lock(s: &str, uv: bool) -> Parsed {
@@ -466,7 +610,7 @@ fn mode(p: &Path) -> Option<u32> {
     std::fs::metadata(p).ok().map(|m| m.permissions().mode())
 }
 
-fn config_findings(dir: &Path, kinds: &[&str], o: &mut Outcome) {
+pub(crate) fn config_findings(dir: &Path, kinds: &[&str], o: &mut Outcome) {
     let d = dir.display();
     let laravel = kinds.contains(&"laravel");
     let env_path = dir.join(".env");
@@ -615,6 +759,37 @@ mod tests {
         let uv = "version = 1\n[[package]]\nname = \"myapp\"\nversion = \"0.1.0\"\nsource = { editable = \".\" }\n\n\
                   [[package]]\nname = \"requests\"\nversion = \"2.25.0\"\nsource = { registry = \"https://pypi.org/simple\" }\n";
         assert_eq!(parse_toml_lock(uv, true).unwrap(), pairs(&[("requests", "2.25.0")]));
+    }
+
+    #[test]
+    fn pnpm_lock() {
+        let v9 = "lockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    dependencies:\n      lodash:\n        specifier: ^4\n        version: 4.17.21\n\npackages:\n\n  '@babel/core@7.24.0':\n    resolution: {integrity: sha512-x}\n\n  lodash@4.17.21:\n    resolution: {integrity: sha512-y}\n\n  local@file:../local:\n    resolution: {directory: ../local}\n\nsnapshots:\n\n  '@babel/core@7.24.0(supports-color@8.1.1)':\n    dependencies:\n      a: 1.0.0\n";
+        assert_eq!(sorted(parse_pnpm_lock(v9, false)), pairs(&[("@babel/core", "7.24.0"), ("lodash", "4.17.21")]));
+        let v6 = "lockfileVersion: '6.0'\n\npackages:\n\n  /@types/node@20.1.0:\n    resolution: {integrity: x}\n    dev: true\n\n  /react-dom@18.2.0(react@18.2.0):\n    resolution: {integrity: x}\n    dev: false\n";
+        assert_eq!(parse_pnpm_lock(v6, false), pairs(&[("react-dom", "18.2.0")]));
+        assert_eq!(parse_pnpm_lock(v6, true).len(), 2);
+        let v5 = "lockfileVersion: 5.4\n\npackages:\n\n  /@babel/core/7.1.0:\n    dev: false\n\n  /qs/6.7.0_abc123:\n    dev: false\n";
+        assert_eq!(parse_pnpm_lock(v5, false), pairs(&[("@babel/core", "7.1.0"), ("qs", "6.7.0")]));
+    }
+
+    #[test]
+    fn yarn_lock() {
+        let v1 = "# yarn lockfile v1\n\n\"@babel/core@^7.0.0\", \"@babel/core@^7.1.0\":\n  version \"7.2.0\"\n  resolved \"https://registry.yarnpkg.com/x\"\n\nlodash@^4.17.0:\n  version \"4.17.21\"\n  dependencies:\n    version-thing \"1\"\n";
+        assert_eq!(parse_yarn_lock(v1), pairs(&[("@babel/core", "7.2.0"), ("lodash", "4.17.21")]));
+        let berry = "__metadata:\n  version: 8\n\n\"lodash@npm:^4.17.0\":\n  version: 4.17.21\n  resolution: \"lodash@npm:4.17.21\"\n\n\"app@workspace:.\":\n  version: 0.0.0-use.local\n\n\"@scope/a@npm:1.0.0, @scope/a@npm:^1.0.0\":\n  version: 1.0.0\n";
+        assert_eq!(parse_yarn_lock(berry), pairs(&[("lodash", "4.17.21"), ("@scope/a", "1.0.0")]));
+    }
+
+    #[test]
+    fn bun_lock() {
+        let b = "{\n  \"lockfileVersion\": 1,\n  \"workspaces\": {\n    \"\": { \"name\": \"app\", },\n  },\n  \"packages\": {\n    \"@types/node\": [\"@types/node@22.1.0\", \"\", { \"dependencies\": { \"undici-types\": \"~6.13.0\" } }, \"sha512-x\"],\n\n    \"lodash\": [\"lodash@4.17.21\", \"\", {}, \"sha512-y\"],\n\n    \"ws\": [\"ws@workspace:packages/ws\"],\n  }\n}\n";
+        assert_eq!(parse_bun_lock(b), pairs(&[("@types/node", "22.1.0"), ("lodash", "4.17.21")]));
+    }
+
+    #[test]
+    fn cargo_lock() {
+        let c = "version = 4\n\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"serde\"]\n\n[[package]]\nname = \"serde\"\nversion = \"1.0.200\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum = \"x\"\n\n[[package]]\nname = \"forked\"\nversion = \"0.2.0\"\nsource = \"git+https://example.com/forked#abc\"\n";
+        assert_eq!(parse_cargo_lock(c).unwrap(), pairs(&[("serde", "1.0.200")]));
     }
 
     #[test]

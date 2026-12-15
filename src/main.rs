@@ -4,6 +4,7 @@ mod configure;
 mod model;
 mod procfs;
 mod report;
+mod scan;
 mod setup;
 mod util;
 
@@ -49,6 +50,23 @@ enum Cmd {
         /// Machine-readable output
         #[arg(long)]
         json: bool,
+    },
+    /// Scan application projects on a development machine or in CI (no root, sends nothing)
+    Scan {
+        /// Directories to search for projects (default: `[scan] roots`, else the current directory)
+        paths: Vec<PathBuf>,
+        /// Print the full JSON result
+        #[arg(long)]
+        json: bool,
+        /// Show each finding's details and fix
+        #[arg(long)]
+        details: bool,
+        /// Only list packages and check settings; do not run Trivy
+        #[arg(long)]
+        no_vulns: bool,
+        /// Exit with status 1 when a finding has this severity or worse
+        #[arg(long, value_name = "SEVERITY", value_parser = parse_severity)]
+        fail_on: Option<Severity>,
     },
     /// Send one test event to Sentry (and a test object to S3 if enabled)
     Test,
@@ -96,6 +114,37 @@ enum SetupCmd {
     },
 }
 
+fn parse_severity(s: &str) -> Result<Severity, String> {
+    match s.to_lowercase().as_str() {
+        "info" => Ok(Severity::Info),
+        "warning" => Ok(Severity::Warning),
+        "error" => Ok(Severity::Error),
+        "fatal" => Ok(Severity::Fatal),
+        _ => Err("expected info, warning, error or fatal".into()),
+    }
+}
+
+/// Config for `secpipe scan`. With the default `-c` and without root, the user's own file
+/// (`~/.config/secpipe/config.toml`) is used when it exists; a host config that this user
+/// cannot read is not an error (defaults apply).
+fn scan_config(path: &std::path::Path) -> Result<Config> {
+    if path != std::path::Path::new(config::DEFAULT_CONFIG) || util::is_root() {
+        return Config::load(path);
+    }
+    if let Some(user) = config::user_config().filter(|p| p.exists()) {
+        return Config::load(&user);
+    }
+    Ok(Config::load(path).unwrap_or_default())
+}
+
+/// The host checks read Linux interfaces (/proc, apt, systemd).
+fn require_linux(what: &str) -> Result<()> {
+    if !cfg!(target_os = "linux") {
+        anyhow::bail!("{what} needs Linux. On this machine use `secpipe scan` to check application projects");
+    }
+    Ok(())
+}
+
 fn main() {
     let cli = Cli::parse();
     if let Err(e) = real_main(cli) {
@@ -125,6 +174,13 @@ fn real_main(cli: Cli) -> Result<()> {
         Cmd::Update { check, to } => setup::self_update(check, to.as_deref()),
         Cmd::Configure => configure::run(&cli.config),
         Cmd::Enroll { server, token, name } => enroll(&cli.config, &server, &token, name.as_deref()).map(|_| ()),
+        Cmd::Scan { paths, json, details, no_vulns, fail_on } => {
+            let cfg = scan_config(&cli.config)?;
+            if !scan::run(&cfg, &scan::Opts { paths, json, details, no_vulns, fail_on })? {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         cmd => {
             let cfg = Config::load(&cli.config)?;
             match cmd {
@@ -132,9 +188,15 @@ fn real_main(cli: Cli) -> Result<()> {
                     print!("{}", toml::to_string_pretty(&cfg.redacted())?);
                     Ok(())
                 }
-                Cmd::Run { schedule, dry_run, json } => run(&cfg, schedule, dry_run, json),
+                Cmd::Run { schedule, dry_run, json } => {
+                    require_linux("`secpipe run`")?;
+                    run(&cfg, schedule, dry_run, json)
+                }
                 Cmd::Check { name, json } => {
                     let c = checks::by_name(&name).with_context(|| format!("unknown check '{name}' (see `secpipe checks`)"))?;
+                    if c.name != "apps" {
+                        require_linux(&format!("the `{name}` check"))?;
+                    }
                     let ctx = Ctx { cfg: &cfg, schedule: Schedule::Weekly };
                     let r = run_check(c, &ctx);
                     if json {
@@ -146,7 +208,7 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
                 Cmd::Test => test(&cfg),
                 Cmd::Doctor => doctor(&cfg),
-                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Update { .. } | Cmd::Configure | Cmd::Enroll { .. } => unreachable!(),
+                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Update { .. } | Cmd::Configure | Cmd::Enroll { .. } | Cmd::Scan { .. } => unreachable!(),
             }
         }
     }

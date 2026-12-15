@@ -20,6 +20,10 @@ configuration is assembled and what each key does.
 | `SECPIPE_S3_SECRET_KEY` | `s3.secret_key` |
 | `SECPIPE_SERVER_TOKEN` | `server.token` |
 
+`secpipe scan` run without root and without `-c` reads `~/.config/secpipe/config.toml`
+(`$XDG_CONFIG_HOME/secpipe/config.toml`) and its `conf.d/` instead, when that file exists;
+otherwise the host config if readable, else the defaults.
+
 An empty string unsets an optional value set by an earlier layer, e.g. `dsn = ""` in a
 later drop-in turns Sentry off (same for `host.name`, `heartbeat.url`, `s3.secret_key`,
 `s3.secret_key_file`).
@@ -160,15 +164,32 @@ Protocol (JSON over HTTPS), for anyone implementing a compatible server:
 |---|---|---|
 | `enabled` | `true` | |
 | `paths` | `[]` | project directories always inspected |
-| `discover` | `true` | also find projects under `roots` (a directory with `composer.lock`, `composer.json`, `artisan`, `package-lock.json`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pyproject.toml` or `requirements*.txt`) |
+| `discover` | `true` | also find projects under `roots` (a directory with `composer.lock`, `composer.json`, `artisan`, `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, `bun.lock`, `Cargo.lock`, `poetry.lock`, `uv.lock`, `Pipfile.lock`, `pyproject.toml` or `requirements*.txt`) |
 | `roots` | `/var/www /srv /opt /home` | where discovery starts |
 | `max_depth` | `4` | directory levels searched below each root |
 | `include_dev` | `false` | include development dependencies (composer `packages-dev`, npm `dev`, Pipfile `develop`) in the inventory |
 | `skip_paths` | `[]` | path prefixes never inspected (discovery and `paths`) |
 | `ignore` | `[]` | exact finding keys never reported, e.g. `"env-readable:/var/www/shop"` |
 
-Discovery skips hidden directories, `vendor`, `node_modules`, `storage`, `bootstrap/cache`,
-`__pycache__` and virtualenvs, never follows symlinks, and stops after 20,000 directories.
+Discovery skips hidden directories, `vendor`, `node_modules`, `storage`, `target`,
+`bootstrap/cache`, `__pycache__` and virtualenvs, never follows symlinks, and stops after
+20,000 directories.
+
+## `[scan]`
+
+For `secpipe scan` (development machines and CI; see
+[CHECKS.md](CHECKS.md#secpipe-scan-development-machines-ci)). Independent of `[checks.apps]`.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `roots` | `[]` | directories searched when `secpipe scan` gets no path, e.g. `["~/projects"]`; empty = the current directory |
+| `max_depth` | `4` | directory levels searched below each root or given path |
+| `include_dev` | `true` | include development dependencies |
+| `skip_paths` | `[]` | path prefixes never inspected (`~` allowed) |
+| `ignore` | `[]` | finding keys never reported: an exact key, or `"<type>/<name>"` (e.g. `"npm/lodash"`) for that package in every project |
+| `vulns` | `true` | match packages against vulnerability databases with a local Trivy (same as not passing `--no-vulns`) |
+| `trivy` | `"trivy"` | Trivy binary: a name on `PATH` or a path |
+| `trivy_timeout_secs` | `600` | the first run downloads Trivy's database, which can take minutes |
 
 ## Examples
 

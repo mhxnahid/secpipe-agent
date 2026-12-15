@@ -53,6 +53,7 @@ Docker is the only build dependency. Do not install toolchains on the host.
 | `src/model.rs` | `Severity`, `Finding`, `Outcome`, `CheckResult`, `Report` (JSON shape) |
 | `src/checks/mod.rs` | registry `ALL`, `Schedule`, `Ctx`, `selected()` |
 | `src/checks/*.rs` | one check each: `pub fn run(ctx: &Ctx) -> anyhow::Result<Outcome>` |
+| `src/scan.rs` | `secpipe scan`: project scan for dev machines/CI (reuses `checks/apps.rs`; local Trivy; Linux + macOS, no root) |
 | `src/procfs.rs` | `/proc` parsing (processes, sockets, netns) |
 | `src/report/{sentry,s3}.rs` | Sentry envelope client; S3 presigned PUT |
 | `src/report/server.rs` | secpipe server: enroll, report upload, outbox (protocol in docs/CONFIGURATION.md) |

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- New `secpipe scan [paths]`: scans application projects on a development machine or in CI.
+  Linux and macOS, no root, sends nothing. Lists each project's packages (development
+  dependencies included), reports `laravel-debug` / `app-key` / `public-secrets`, and, when
+  Trivy is installed, `vulns` findings for packages with known vulnerabilities. `--details`,
+  `--json`, `--no-vulns`, `--fail-on <severity>` (exit status 1). Settings in `[scan]`; without root
+  the config is read from `~/.config/secpipe/config.toml`. Projects are identified by git
+  remote + directory (`repo`, `subdir`).
+- `apps` inventory: reads `Cargo.lock` (type `cargo`, kind `rust`), `pnpm-lock.yaml`,
+  `yarn.lock` and `bun.lock`; these files also mark a directory as a project. Discovery no
+  longer descends into `target/`.
+- `secpipe run` and the host checks say so on non-Linux systems instead of reporting
+  nonsense; host name and OS are detected on macOS.
+
 ## 0.4.1 — 2026-12-13
 
 - New `secpipe update`: upgrades to the latest release (`--check` only looks, `--to

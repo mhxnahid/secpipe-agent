@@ -74,16 +74,29 @@ pub fn read(p: impl AsRef<Path>) -> Option<String> {
 }
 
 pub fn hostname() -> String {
-    read("/proc/sys/kernel/hostname").map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| "unknown".into())
+    read("/proc/sys/kernel/hostname")
+        .or_else(|| run("hostname", &[], Duration::from_secs(5)).map(|o| o.stdout))
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "unknown".into())
 }
 
 pub fn kernel_release() -> String {
-    read("/proc/sys/kernel/osrelease").map(|s| s.trim().to_string()).unwrap_or_default()
+    read("/proc/sys/kernel/osrelease")
+        .or_else(|| run("uname", &["-r"], Duration::from_secs(5)).map(|o| o.stdout))
+        .map(|s| s.trim().to_string())
+        .unwrap_or_default()
 }
 
-/// (ID, VERSION_ID, PRETTY_NAME) from /etc/os-release
+/// (ID, VERSION_ID, PRETTY_NAME) from /etc/os-release; on macOS from `sw_vers`.
 pub fn os_release() -> (String, String, String) {
-    let s = read("/etc/os-release").unwrap_or_default();
+    let Some(s) = read("/etc/os-release") else {
+        if cfg!(target_os = "macos") {
+            let ver = run("sw_vers", &["-productVersion"], Duration::from_secs(5)).map(|o| o.stdout.trim().to_string()).unwrap_or_default();
+            return ("macos".into(), ver.clone(), format!("macOS {ver}"));
+        }
+        return Default::default();
+    };
     let get = |k: &str| {
         s.lines()
             .find_map(|l| l.strip_prefix(&format!("{k}=")))

@@ -23,7 +23,50 @@ pub struct Config {
     pub s3: S3Cfg,
     pub heartbeat: HeartbeatCfg,
     pub server: ServerCfg,
+    pub scan: ScanCfg,
     pub checks: ChecksCfg,
+}
+
+/// `secpipe scan`: on-demand project scan for development machines and CI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct ScanCfg {
+    /// Directories searched when `secpipe scan` gets no path (`~` allowed). Empty: the current directory.
+    pub roots: Vec<String>,
+    /// Directory levels below each root searched for projects.
+    pub max_depth: usize,
+    /// Include development dependencies (they run on a development machine).
+    pub include_dev: bool,
+    /// Path prefixes never inspected (`~` allowed).
+    pub skip_paths: Vec<String>,
+    /// Finding keys never reported: exact, or `<type>/<name>` for a package in every project.
+    pub ignore: Vec<String>,
+    /// Match packages against vulnerability databases with a local Trivy.
+    pub vulns: bool,
+    /// Trivy binary (name on PATH, or a path).
+    pub trivy: String,
+    pub trivy_timeout_secs: u64,
+}
+impl Default for ScanCfg {
+    fn default() -> Self {
+        Self {
+            roots: vec![],
+            max_depth: 4,
+            include_dev: true,
+            skip_paths: vec![],
+            ignore: vec![],
+            vulns: true,
+            trivy: "trivy".into(),
+            trivy_timeout_secs: 600,
+        }
+    }
+}
+
+/// Per-user config file, used by `secpipe scan` when not root: `$XDG_CONFIG_HOME/secpipe/config.toml`.
+pub fn user_config() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let base = base.or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("secpipe/config.toml"))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

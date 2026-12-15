@@ -104,8 +104,12 @@ Finds application projects (explicit `paths`, plus discovery under `/var/www`, `
 1. **Package inventory** for vulnerability matching. Sources per project:
    - PHP: `composer.lock` (`packages`; `packages-dev` with `include_dev`), or
      `vendor/composer/installed.json` when there is no lock file
-   - Node: `package-lock.json` / `npm-shrinkwrap.json` (lockfile v1–v3). `yarn.lock` and
-     `pnpm-lock.yaml` are not read yet
+   - Node: `package-lock.json` / `npm-shrinkwrap.json` (lockfile v1–v3), `pnpm-lock.yaml`
+     (v5–v9), `yarn.lock` (classic and berry), `bun.lock` (text format; not `bun.lockb`).
+     yarn, bun and pnpm v9 lock files do not mark development dependencies, so all their
+     packages are listed whatever `include_dev` says
+   - Rust: `Cargo.lock` (crates from a registry; workspace members, path and git
+     dependencies are skipped). A deployed binary without its `Cargo.lock` yields nothing
    - Python: `poetry.lock`, `uv.lock`, `Pipfile.lock`, exact pins (`name==1.2.3`) in
      `requirements*.txt`, and installed packages in `venv/`, `.venv/`, `env/`
      (`*.dist-info`). Unpinned requirements files without a lock file or virtualenv say
@@ -136,7 +140,7 @@ Data section:
   "projects": [
     {
       "path": "/var/www/shop",
-      "kinds": ["laravel", "php", "node"],      // laravel | php | node | python
+      "kinds": ["laravel", "php", "node"],      // laravel | php | node | python | rust
       "packages": [
         { "type": "composer", "name": "laravel/framework", "version": "v10.48.4", "source": "composer.lock" },
         { "type": "npm", "name": "axios", "version": "1.6.8", "source": "package-lock.json" }
@@ -148,8 +152,42 @@ Data section:
 }
 ```
 
-`type` is the package-URL type (`composer`, `npm`, `pypi`); Python names are normalized
-(PEP 503: lowercase, `-`).
+`type` is the package-URL type (`composer`, `npm`, `pypi`, `cargo`); Python names are
+normalized (PEP 503: lowercase, `-`).
+
+---
+
+## `secpipe scan` (development machines, CI)
+
+Not a scheduled check: a command you run in a checkout. Works on Linux and macOS, needs no
+root, and sends nothing anywhere. Config: `[scan]`.
+
+```bash
+secpipe scan                      # projects under [scan] roots, else the current directory
+secpipe scan ~/projects/shop      # one repository (sub-projects are found too)
+secpipe scan --details            # with each finding's details, fix and silence line
+secpipe scan --fail-on error      # exit status 1 if anything is error or worse (git hook, CI)
+secpipe scan --json               # machine-readable; also saved as last-scan.json
+```
+
+It uses the `apps` discovery and inventory above (development dependencies included by
+default) and reports, per project:
+
+| Check | Key | Sev | Meaning | Fix | Silence |
+|---|---|---|---|---|---|
+| `vulns` | `<path>:<type>/<name>` | error (critical/high advisory), warning (medium), info (low/unknown) | the locked version of a package has known vulnerabilities. Matched locally by [Trivy](https://trivy.dev) when it is installed; without it the packages are listed and the summary says vulnerabilities were not checked | the details name the fixed versions and the update command | `[scan] ignore = ["<type>/<name>"]` (every project) or the full key (one project) |
+| `apps` | `laravel-debug:<path>`, `app-key:<path>`, `public-secrets:<path>` | as in the table above | as above | as above | `[scan] ignore` with the key |
+
+`env-readable` and `storage-world-writable` are not reported by `scan`: file modes on a
+single-user development machine say little.
+
+Each project carries `repo` (the git remote without scheme, credentials or `.git`, e.g.
+`github.com/acme/shop`) and `subdir` (its directory inside the repository), so the same
+project is recognizable on another machine. Remotes that are local paths are left out.
+
+The result is kept in `$XDG_STATE_HOME/secpipe/last-scan.json` (default
+`~/.local/state/secpipe/`; for root: `<state_dir>/last-scan.json`), next to the SBOM handed
+to Trivy (`scan.cdx.json`).
 
 ---
 

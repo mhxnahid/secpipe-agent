@@ -17,7 +17,7 @@ compromised — and alerts you in Sentry when it finds one.
 | **Compromise signs** | cryptominers (by name or by connections to mining pools), programs running from deleted or in-memory files, executables in `/tmp` or `/dev/shm`, unknown binaries burning CPU — including inside Docker containers |
 | **Exposure** | no firewall; **Docker ports that silently bypass ufw**; SSH root login with a password; password logins without fail2ban |
 | **Patching** | automatic security updates off, broken, or stuck; security updates waiting; reboot pending for days; services still running pre-update code |
-| **Apps** | Laravel debug mode on in production, `.env` readable by everyone or inside `public/`, world-writable `storage/`; package inventory of PHP, Node and Python projects so a secpipe server can flag **vulnerable dependencies** |
+| **Apps** | Laravel debug mode on in production, `.env` readable by everyone or inside `public/`, world-writable `storage/`; package inventory of PHP, Node, Python and Rust projects so a secpipe server can flag **vulnerable dependencies** |
 | **Health** | disks or inodes almost full |
 
 Full list with fixes: [docs/CHECKS.md](docs/CHECKS.md).
@@ -119,6 +119,27 @@ sudo secpipe setup updates
 Checks run automatically every day around 07:00 and on Sundays around 01:00 (with a
 random delay so a fleet doesn't run all at once). Results of the last run are also saved
 in `/var/lib/secpipe/`.
+
+## On a development machine
+
+`secpipe scan` checks the projects in a checkout before they reach a server: vulnerable
+dependencies (PHP, Node, Python, Rust lock files; needs [Trivy](https://trivy.dev)
+installed) and risky Laravel settings. It runs on Linux and macOS without root and sends
+nothing anywhere.
+
+```
+$ secpipe scan ~/projects
+/home/me/projects/shop  (github.com/acme/shop · laravel, php, node · 412 packages)
+    error   guzzlehttp/guzzle 7.4.0: 2 vulnerabilities (worst: high)
+/home/me/projects/api  (github.com/acme/api · rust · 150 packages)
+    ok
+```
+
+`--details` shows the advisories and the fix, `--fail-on error` makes it usable as a git
+hook or CI step, `--json` gives the full result. Settings (default directories, ignores)
+go in `~/.config/secpipe/config.toml` under `[scan]`; see
+[docs/CHECKS.md](docs/CHECKS.md#secpipe-scan-development-machines-ci). There is no
+packaged macOS build yet: build from source with `cargo build --release`.
 
 ## Silencing something that's intended
 
