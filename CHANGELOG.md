@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-15
 
 - New `secpipe scan [paths]`: scans application projects on a development machine or in CI.
   Linux and macOS, no root, sends nothing. Lists each project's packages (development
@@ -17,6 +17,8 @@
 - `apps` inventory: reads `Cargo.lock` (type `cargo`, kind `rust`), `pnpm-lock.yaml`,
   `yarn.lock` and `bun.lock`; these files also mark a directory as a project. Discovery no
   longer descends into `target/`.
+- Releases include a macOS (Apple silicon) binary, `secpipe_<version>_macos_arm64.tar.gz`
+  with a `.sha256` file, for `secpipe scan`. Linux servers keep using the `.deb`.
 - `secpipe run` and the host checks say so on non-Linux systems instead of reporting
   nonsense; host name and OS are detected on macOS.
 

@@ -140,8 +140,10 @@ $ secpipe scan ~/projects
 `--details` shows the advisories and the fix, `--fail-on error` makes it usable as a git
 hook or CI step, `--json` gives the full result. Settings (default directories, ignores)
 go in `~/.config/secpipe/config.toml` under `[scan]`; see
-[docs/CHECKS.md](docs/CHECKS.md#secpipe-scan-development-machines-ci). There is no
-packaged macOS build yet: build from source with `cargo build --release`.
+[docs/CHECKS.md](docs/CHECKS.md#secpipe-scan-development-machines-ci). On macOS
+(Apple silicon) take `secpipe_<version>_macos_arm64.tar.gz` from the
+[latest release](https://github.com/mhxnahid/secpipe-agent/releases/latest) and put the
+`secpipe` binary on your `PATH`, or build from source with `cargo install --path .`.
 
 ## Silencing something that's intended
 

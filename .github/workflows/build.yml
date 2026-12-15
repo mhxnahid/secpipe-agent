@@ -80,14 +80,21 @@ jobs:
           "$bin" scan . --no-vulns --json | jq -e '.projects[0].kinds | index("rust")' > /dev/null
           ! "$bin" run --dry-run     # host checks refuse to run outside Linux
 
+      - name: Package
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          mkdir -p dist-macos
+          tar -czf "dist-macos/secpipe_${v}_macos_arm64.tar.gz" -C target/release secpipe
+          ( cd dist-macos && shasum -a 256 "secpipe_${v}_macos_arm64.tar.gz" > "secpipe_${v}_macos_arm64.tar.gz.sha256" && cat ./*.sha256 )
+
       - uses: actions/upload-artifact@v7
         with:
           name: secpipe-macos-arm64
-          path: target/release/secpipe
+          path: dist-macos/
           if-no-files-found: error
 
   release:
-    needs: build
+    needs: [build, macos]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
@@ -98,6 +105,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: secpipe-debs
+          path: dist
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: secpipe-macos-arm64
           path: dist
 
       - name: Publish GitHub release
@@ -117,4 +129,4 @@ jobs:
           [ -s notes.md ] || echo "secpipe $v" > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --title "secpipe $v" --notes-file notes.md \
-            secpipe_*.deb SHA256SUMS install.sh
+            secpipe_*.deb SHA256SUMS install.sh secpipe_*_macos_arm64.tar.gz secpipe_*_macos_arm64.tar.gz.sha256
