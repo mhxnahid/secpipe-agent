@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `scripts/release.sh --resume` also finishes a release stopped after its commit was
+  pushed but before the tag (it tags the pushed `Release <version>` commit).
+
 ## 0.6.0 — 2026-12-15
 
 - **`secpipe ui`**: terminal browser for `secpipe scan` results (Linux, macOS). Projects,
