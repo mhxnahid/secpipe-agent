@@ -205,6 +205,34 @@ server knows about the machine; a scan of given paths only adds or updates those
 `[scan] ignore` applies to what `scan` prints and to the uploaded `apps` findings; the
 server computes its own `vulns` findings from the inventory.
 
+### `secpipe ui`
+
+A terminal browser for the same result: projects (worst severity, finding count) on the
+left, their findings on the right, the selected finding's details, advisories and fix
+below. It opens the saved `last-scan.json` and scans when there is none or when paths are
+given (`secpipe ui ~/projects`); `r` rescans (it runs `secpipe scan --json` with the same
+`-c`, paths, `--local` and `--no-vulns`, so server upload and the Trivy fallback work as
+above). Needs a terminal; Linux and macOS.
+
+| Key | Action |
+|---|---|
+| `tab` / `←` `→` | switch pane (projects, findings, details) |
+| `↑` `↓` / `j` `k`, `g` `G`, `PgUp` `PgDn` | move, scroll the details |
+| `/` | filter findings by text (title, key, check, project path); `Esc` clears |
+| `s` | minimum severity: all → warning → error |
+| `r` | rescan |
+| `y` | copy the finding's `Fix:` line (pbcopy / wl-copy / xclip / xsel, else OSC 52, which also works over SSH in most terminals) |
+| `i` | ignore this finding (its exact key), asks for a reason |
+| `I` | ignore this vulnerable package (`<type>/<name>`) in every project |
+| `q` / `Esc` | quit |
+
+`i` and `I` write the whole `[scan] ignore` list to `conf.d/90-ui-ignores.toml` next to the
+config `scan` reads (`~/.config/secpipe/conf.d/` for a user, `/etc/secpipe/conf.d/` for
+root or the directory of `-c`), each entry with its reason and date as a comment. A list in
+a later file replaces earlier ones, so the file repeats the entries from other files; edit
+or delete it freely. Without root, once `~/.config/secpipe/conf.d/` exists `scan` reads the
+per-user config instead of a readable `/etc/secpipe/config.toml`.
+
 The result is kept in `$XDG_STATE_HOME/secpipe/last-scan.json` (default
 `~/.local/state/secpipe/`; for root: `<state_dir>/last-scan.json`), next to the SBOM handed
 to Trivy (`scan.cdx.json`).

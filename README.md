@@ -138,7 +138,9 @@ $ secpipe scan ~/projects
 ```
 
 `--details` shows the advisories and the fix, `--fail-on error` makes it usable as a git
-hook or CI step, `--json` gives the full result. Settings (default directories, ignores)
+hook or CI step, `--json` gives the full result. `secpipe ui` browses the result in the
+terminal: projects, findings and details side by side, `r` rescans, `/` filters, `y` copies
+the fix command, `i` ignores a finding (with a reason, written to your config). Settings (default directories, ignores)
 go in `~/.config/secpipe/config.toml` under `[scan]`; see
 [docs/CHECKS.md](docs/CHECKS.md#secpipe-scan-development-machines-ci). On macOS
 (Apple silicon) take `secpipe_<version>_macos_arm64.tar.gz` from the

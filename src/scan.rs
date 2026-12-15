@@ -196,7 +196,7 @@ pub fn state_dir(cfg: &Config) -> PathBuf {
 }
 
 /// An `ignore` entry matches the exact key, or `<type>/<name>` for that package in any project.
-fn ignored(ignore: &[String], key: &str) -> bool {
+pub(crate) fn ignored(ignore: &[String], key: &str) -> bool {
     ignore.iter().any(|i| key == i || key.strip_suffix(i.as_str()).is_some_and(|rest| rest.ends_with(':')))
 }
 

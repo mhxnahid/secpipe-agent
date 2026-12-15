@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`secpipe ui`**: terminal browser for `secpipe scan` results (Linux, macOS). Projects,
+  findings and details side by side; `r` rescans, `/` filters, `s` sets a minimum
+  severity, `y` copies the fix command, `i` / `I` ignore a finding or a package everywhere
+  with a reason (written to `conf.d/90-ui-ignores.toml`). Adds ratatui (binary +0.3 MB).
+
 - `secpipe update --check` on an unsigned release suggests the command with
   `--allow-unsigned`.
 - `scripts/release.sh`: survives dropped connections while waiting for CI, `--resume`

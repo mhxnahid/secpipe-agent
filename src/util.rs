@@ -53,6 +53,33 @@ pub fn run(cmd: &str, args: &[&str], timeout: Duration) -> Option<CmdOut> {
     Some(CmdOut { code, stdout: t1.join().unwrap_or_default(), stderr: t2.join().unwrap_or_default() })
 }
 
+/// Feeds `input` to a command's stdin and waits up to `timeout` for it to exit 0. Its output
+/// is discarded, not captured: clipboard tools (xclip, wl-copy) fork a child that keeps
+/// stdout open, which `run` would wait on forever.
+pub fn pipe_to(cmd: &str, args: &[&str], input: &[u8], timeout: Duration) -> bool {
+    use std::io::Write;
+    let Some(bin) = which(cmd) else { return false };
+    let Ok(mut child) = Command::new(bin).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() else {
+        return false;
+    };
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(input);
+    }
+    let start = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(st)) => return st.success(),
+            Ok(None) if start.elapsed() > timeout => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return false;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+            Err(_) => return false,
+        }
+    }
+}
+
 pub fn which(cmd: &str) -> Option<PathBuf> {
     if cmd.contains('/') {
         return Path::new(cmd).exists().then(|| PathBuf::from(cmd));

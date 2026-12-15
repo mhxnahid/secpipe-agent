@@ -198,7 +198,7 @@ For `secpipe scan` (development machines and CI; see
 | `max_depth` | `4` | directory levels searched below each root or given path |
 | `include_dev` | `true` | include development dependencies |
 | `skip_paths` | `[]` | path prefixes never inspected (`~` allowed) |
-| `ignore` | `[]` | finding keys never reported: an exact key, or `"<type>/<name>"` (e.g. `"npm/lodash"`) for that package in every project |
+| `ignore` | `[]` | finding keys never reported: an exact key, or `"<type>/<name>"` (e.g. `"npm/lodash"`) for that package in every project. `secpipe ui` (`i` / `I`) maintains it in `conf.d/90-ui-ignores.toml` |
 | `vulns` | `true` | match packages against vulnerability databases (`false` = always `--no-vulns`) |
 | `server` | `true` | when enrolled with a secpipe server: upload the inventory and let the server match it (`false` = always `--local`) |
 | `trivy` | `"trivy"` | Trivy binary: a name on `PATH` or a path |

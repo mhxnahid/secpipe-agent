@@ -7,6 +7,7 @@ mod report;
 mod scan;
 mod selfupdate;
 mod setup;
+mod ui;
 mod util;
 
 use anyhow::{Context, Result};
@@ -71,6 +72,17 @@ enum Cmd {
         /// Exit with status 1 when a finding has this severity or worse
         #[arg(long, value_name = "SEVERITY", value_parser = parse_severity)]
         fail_on: Option<Severity>,
+    },
+    /// Browse `secpipe scan` results in the terminal: rescan, filter, ignore, copy fixes
+    Ui {
+        /// Scan these directories first (default: show the last result, or scan `[scan] roots`)
+        paths: Vec<PathBuf>,
+        /// Rescans don't contact the secpipe server (match with a local Trivy)
+        #[arg(long)]
+        local: bool,
+        /// Rescans skip vulnerability matching
+        #[arg(long)]
+        no_vulns: bool,
     },
     /// Send one test event to Sentry (and a test object to S3 if enabled)
     Test,
@@ -206,6 +218,10 @@ fn real_main(cli: Cli) -> Result<()> {
             }
             Ok(())
         }
+        Cmd::Ui { paths, local, no_vulns } => {
+            let cfg = scan_config(&cli.config)?;
+            ui::run(&cfg, ui::Opts { config: cli.config, paths, local, no_vulns })
+        }
         cmd => {
             let cfg = Config::load(&cli.config)?;
             match cmd {
@@ -233,7 +249,7 @@ fn real_main(cli: Cli) -> Result<()> {
                 }
                 Cmd::Test => test(&cfg),
                 Cmd::Doctor => doctor(&cfg),
-                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Update { .. } | Cmd::Configure | Cmd::Enroll { .. } | Cmd::Scan { .. } => unreachable!(),
+                Cmd::Checks { .. } | Cmd::Setup { .. } | Cmd::Update { .. } | Cmd::Configure | Cmd::Enroll { .. } | Cmd::Scan { .. } | Cmd::Ui { .. } => unreachable!(),
             }
         }
     }
