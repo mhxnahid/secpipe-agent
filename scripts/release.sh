@@ -3,13 +3,14 @@
 # for CI, tag, wait for the GitHub release, and check its assets.
 #
 # Usage: scripts/release.sh <version> [--test-host user@host]… [--yes]
-#        scripts/release.sh <version> --resume   (tag already pushed: wait for CI, check assets)
+#        scripts/release.sh <version> --resume   (after "commit and push main": tag if needed, wait for CI, check assets)
 #   <version>      e.g. 0.5.1 (must be newer than Cargo.toml)
 #   --test-host    dry-run the built package on this host before committing (repeatable;
 #                  see scripts/test-host.sh). The release checklist asks for one Debian
 #                  and one Ubuntu host.
 #   --yes          don't ask before pushing
-#   --resume       finish a release whose tag is pushed (e.g. after a network error)
+#   --resume       finish a release whose "Release <version>" commit is pushed (e.g. after a
+#                  network error or an interrupted wait): tags it if needed, then continues
 #
 # Needs: git, docker, gh (logged in), a clean `main` in sync with origin, and the release's
 # entries under "## Unreleased" in CHANGELOG.md. If anything fails before the commit, the
@@ -98,8 +99,18 @@ MINISIGN_IMAGE=jedisct1/minisign@sha256:7e50f6eed1996662c553b68f550aa4a45ecc519f
 
 if [ $RESUME = 1 ]; then
   for t in git docker gh; do command -v $t >/dev/null || die "$t not found"; done
-  git fetch -q origin --tags
-  sha=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}") || die "tag $TAG not found"
+  git fetch -q origin main --tags
+  if ! sha=$(git rev-parse -q --verify "refs/tags/$TAG^{commit}"); then
+    # stopped between "commit and push main" and the tag: the release commit must be on origin
+    sha=$(git rev-parse origin/main)
+    [ "$(git log -1 --format=%s "$sha")" = "Release $VERSION" ] \
+      || die "tag $TAG not found and origin/main is not the \"Release $VERSION\" commit"
+    step "wait for the main build of the release commit"
+    wait_ci "$sha" main
+    step "tag $TAG and publish"
+    git tag "$TAG" "$sha"
+    git push -q origin "$TAG"
+  fi
   step "wait for the $TAG build"
   wait_ci "$sha" "$TAG"
   step "check release assets"
