@@ -123,9 +123,11 @@ in `/var/lib/secpipe/`.
 ## On a development machine
 
 `secpipe scan` checks the projects in a checkout before they reach a server: vulnerable
-dependencies (PHP, Node, Python, Rust lock files; needs [Trivy](https://trivy.dev)
-installed) and risky Laravel settings. It runs on Linux and macOS without root and sends
-nothing anywhere.
+dependencies (PHP, Node, Python, Rust lock files) and risky Laravel settings. It runs on
+Linux and macOS without root. On its own it uses a local [Trivy](https://trivy.dev) and
+sends nothing anywhere. Enrolled with a secpipe server (`secpipe enroll --kind workstation
+--server … --token …`), the server does the matching and shows the machine's projects
+next to your servers; `--local` keeps a run on the machine.
 
 ```
 $ secpipe scan ~/projects
@@ -173,7 +175,8 @@ All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
   ports, public IPs, and the `apps` inventory (project paths and their package names and
   versions; never `.env` contents).
 - **Sends to a secpipe server (only if you enroll):** the same full report, plus the
-  machine id and hostname at enrollment.
+  machine id and hostname at enrollment. An enrolled workstation's `secpipe scan` sends
+  project paths, git remotes (without credentials), package names and versions.
 - **Limits:** runs at the lowest CPU and disk priority, capped at 128 MB RAM and half a CPU
   core by systemd.
 

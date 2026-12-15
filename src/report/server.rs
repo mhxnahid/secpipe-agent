@@ -5,6 +5,8 @@
 //!   POST <url>/api/v1/enroll   {token, machine_id, hostname, name?, os, kernel, arch, agent_version}
 //!                              → {host, client, token}
 //!   POST <url>/api/v1/report   Authorization: Bearer <host token>, body: report JSON
+//!   POST <url>/api/v1/scan     Authorization: Bearer <host token>, body: `secpipe scan` result
+//!                              → {vulnerable: [{type, name, version, advisories: [...]}]}
 //!   GET  <url>/api/v1/whoami   Authorization: Bearer <host token> → {host, client}
 use crate::config::Config;
 use anyhow::{Context, Result, bail};
@@ -54,6 +56,24 @@ impl<'a> Server<'a> {
         }
     }
 
+    /// Upload a `secpipe scan` result; the answer lists the vulnerable packages.
+    pub fn scan(&self, body: &[u8]) -> Result<serde_json::Value> {
+        let mut r = self
+            .agent
+            .post(format!("{}/api/v1/scan", self.url))
+            .header("Authorization", &format!("Bearer {}", self.token))
+            .header("Content-Type", "application/json")
+            .send(body)
+            .with_context(|| format!("connecting to {}", self.url))?;
+        let code = r.status().as_u16();
+        let text = r.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string().unwrap_or_default();
+        match code {
+            200 => serde_json::from_str(&text).context("scan response"),
+            404 => bail!("the server does not support `secpipe scan` yet (http 404)"),
+            _ => bail!("http {code}: {}", error_text(&text)),
+        }
+    }
+
     /// (client, host) this token belongs to.
     pub fn whoami(&self) -> Result<(String, String)> {
         let mut r = self.agent.get(format!("{}/api/v1/whoami", self.url)).header("Authorization", &format!("Bearer {}", self.token)).call()?;
@@ -80,11 +100,27 @@ pub struct Enrolled {
     pub token: String,
 }
 
-pub fn enroll(agent: &ureq::Agent, url: &str, enroll_token: &str, name: Option<&str>) -> Result<Enrolled> {
-    let machine_id = ["/etc/machine-id", "/var/lib/dbus/machine-id"]
+/// Stable machine identifier: /etc/machine-id; on macOS the hardware UUID.
+fn machine_id() -> Option<String> {
+    let from_file = ["/etc/machine-id", "/var/lib/dbus/machine-id"]
         .iter()
-        .find_map(|p| std::fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()))
-        .context("no /etc/machine-id: can't identify this machine")?;
+        .find_map(|p| std::fs::read_to_string(p).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()));
+    from_file.or_else(|| {
+        let out = crate::util::run("ioreg", &["-rd1", "-c", "IOPlatformExpertDevice"], std::time::Duration::from_secs(10))?;
+        parse_ioreg_uuid(&out.stdout)
+    })
+}
+
+/// `    "IOPlatformUUID" = "ABCD-…"` → the value.
+fn parse_ioreg_uuid(s: &str) -> Option<String> {
+    let line = s.lines().find(|l| l.contains("\"IOPlatformUUID\""))?;
+    let v = line.split('=').nth(1)?.trim().trim_matches('"');
+    (v.len() >= 8).then(|| v.to_string())
+}
+
+/// `kind`: "server" (scheduled host checks) or "workstation" (uploads `secpipe scan` results).
+pub fn enroll(agent: &ureq::Agent, url: &str, enroll_token: &str, name: Option<&str>, kind: &str) -> Result<Enrolled> {
+    let machine_id = machine_id().context("no machine id (/etc/machine-id): can't identify this machine")?;
     let (id, ver, _) = crate::util::os_release();
     let body = serde_json::json!({
         "token": enroll_token.trim(),
@@ -95,6 +131,7 @@ pub fn enroll(agent: &ureq::Agent, url: &str, enroll_token: &str, name: Option<&
         "kernel": crate::util::kernel_release(),
         "arch": std::env::consts::ARCH,
         "agent_version": env!("CARGO_PKG_VERSION"),
+        "kind": kind,
     });
     let mut r = agent
         .post(format!("{}/api/v1/enroll", url.trim_end_matches('/')))
@@ -175,6 +212,13 @@ pub fn deliver(server: &Server, outbox: &Outbox, schedule: &str, body: &[u8]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ioreg_uuid() {
+        let out = "+-o Root\n  {\n    \"IOPlatformSerialNumber\" = \"X\"\n    \"IOPlatformUUID\" = \"0A1B2C3D-0000-1111-2222-333344445555\"\n  }\n";
+        assert_eq!(parse_ioreg_uuid(out).as_deref(), Some("0A1B2C3D-0000-1111-2222-333344445555"));
+        assert_eq!(parse_ioreg_uuid("nothing"), None);
+    }
 
     #[test]
     fn outbox_keeps_newest() {

@@ -41,8 +41,11 @@ pub struct ScanCfg {
     pub skip_paths: Vec<String>,
     /// Finding keys never reported: exact, or `<type>/<name>` for a package in every project.
     pub ignore: Vec<String>,
-    /// Match packages against vulnerability databases with a local Trivy.
+    /// Match packages against vulnerability databases (secpipe server, else a local Trivy).
     pub vulns: bool,
+    /// When enrolled with a secpipe server: let it match the packages and keep the result
+    /// (shown in its UI). false: stay local, use Trivy.
+    pub server: bool,
     /// Trivy binary (name on PATH, or a path).
     pub trivy: String,
     pub trivy_timeout_secs: u64,
@@ -56,6 +59,7 @@ impl Default for ScanCfg {
             skip_paths: vec![],
             ignore: vec![],
             vulns: true,
+            server: true,
             trivy: "trivy".into(),
             trivy_timeout_secs: 600,
         }
@@ -318,7 +322,7 @@ pub fn layer_files(path: &Path) -> Result<Vec<PathBuf>> {
     let mut files = vec![];
     if path.exists() {
         files.push(path.to_path_buf());
-    } else if path != Path::new(DEFAULT_CONFIG) {
+    } else if path != Path::new(DEFAULT_CONFIG) && user_config().as_deref() != Some(path) {
         bail!("config file {} not found", path.display());
     }
     if let Ok(rd) = std::fs::read_dir(conf_dir(path)) {

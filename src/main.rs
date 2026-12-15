@@ -61,9 +61,12 @@ enum Cmd {
         /// Show each finding's details and fix
         #[arg(long)]
         details: bool,
-        /// Only list packages and check settings; do not run Trivy
+        /// Only list packages and check settings; no vulnerability matching, nothing uploaded
         #[arg(long)]
         no_vulns: bool,
+        /// Do not contact the secpipe server even when enrolled (match with a local Trivy)
+        #[arg(long)]
+        local: bool,
         /// Exit with status 1 when a finding has this severity or worse
         #[arg(long, value_name = "SEVERITY", value_parser = parse_severity)]
         fail_on: Option<Severity>,
@@ -87,6 +90,10 @@ enum Cmd {
         /// Host name to register (default: this machine's hostname)
         #[arg(long, env = "SECPIPE_HOST")]
         name: Option<String>,
+        /// `server`: scheduled host checks. `workstation`: a development machine that uploads
+        /// `secpipe scan` results (no root needed). Default: server as root on Linux, else workstation
+        #[arg(long, env = "SECPIPE_KIND", value_parser = ["server", "workstation"])]
+        kind: Option<String>,
     },
     /// Upgrade secpipe to the latest release (verified against its SHA256SUMS)
     Update {
@@ -131,7 +138,7 @@ fn scan_config(path: &std::path::Path) -> Result<Config> {
     if path != std::path::Path::new(config::DEFAULT_CONFIG) || util::is_root() {
         return Config::load(path);
     }
-    if let Some(user) = config::user_config().filter(|p| p.exists()) {
+    if let Some(user) = config::user_config().filter(|p| p.exists() || config::conf_dir(p).is_dir()) {
         return Config::load(&user);
     }
     Ok(Config::load(path).unwrap_or_default())
@@ -173,10 +180,10 @@ fn real_main(cli: Cli) -> Result<()> {
         Cmd::Setup { what: SetupCmd::Updates { auto_reboot } } => setup::updates(auto_reboot.as_deref()),
         Cmd::Update { check, to } => setup::self_update(check, to.as_deref()),
         Cmd::Configure => configure::run(&cli.config),
-        Cmd::Enroll { server, token, name } => enroll(&cli.config, &server, &token, name.as_deref()).map(|_| ()),
-        Cmd::Scan { paths, json, details, no_vulns, fail_on } => {
+        Cmd::Enroll { server, token, name, kind } => enroll(&cli.config, &server, &token, name.as_deref(), kind.as_deref()).map(|_| ()),
+        Cmd::Scan { paths, json, details, no_vulns, local, fail_on } => {
             let cfg = scan_config(&cli.config)?;
-            if !scan::run(&cfg, &scan::Opts { paths, json, details, no_vulns, fail_on })? {
+            if !scan::run(&cfg, &scan::Opts { paths, json, details, no_vulns, local, fail_on })? {
                 std::process::exit(1);
             }
             Ok(())
@@ -379,25 +386,42 @@ fn test(cfg: &Config) -> Result<()> {
 }
 
 /// Register with a secpipe server; writes the host token and `conf.d/05-server.toml`.
-fn enroll(path: &std::path::Path, server: &str, token: &str, name: Option<&str>) -> Result<report::server::Enrolled> {
+///
+/// A workstation enrolled without root keeps both under `~/.config/secpipe/`, where
+/// `secpipe scan` reads its config.
+fn enroll(path: &std::path::Path, server: &str, token: &str, name: Option<&str>, kind: Option<&str>) -> Result<report::server::Enrolled> {
+    let kind = kind.unwrap_or(if cfg!(target_os = "linux") && util::is_root() { "server" } else { "workstation" });
+    let user_path;
+    let mut path = path;
+    let mut user_dir = false;
     if path == std::path::Path::new(config::DEFAULT_CONFIG) && !util::is_root() {
-        anyhow::bail!("run as root: sudo secpipe enroll …");
+        if kind != "workstation" {
+            anyhow::bail!("run as root: sudo secpipe enroll …  (or --kind workstation for a development machine)");
+        }
+        user_path = config::user_config().context("no home directory: pass -c <config file>")?;
+        path = &user_path;
+        user_dir = true;
     }
     let url = url::Url::parse(server.trim()).context("--server must be a URL like https://secpipe.example.com")?;
     let url = url.as_str().trim_end_matches('/').to_string();
     let agent = report::http_agent(20);
-    let e = report::server::enroll(&agent, &url, token, name)?;
+    let e = report::server::enroll(&agent, &url, token, name, kind)?;
+    std::fs::create_dir_all(config::conf_dir(path))?;
     // token file location from the existing config (default /etc/secpipe/server.token)
     let cfg = Config::from_table(config::merged_table(&config::layer_files(path)?)?).unwrap_or_default();
-    let token_file = cfg.server.token_file.clone().unwrap_or_else(|| "/etc/secpipe/server.token".into());
+    let token_file = if user_dir {
+        path.with_file_name("server.token")
+    } else {
+        cfg.server.token_file.clone().unwrap_or_else(|| "/etc/secpipe/server.token".into())
+    };
     configure::write_file(&token_file, format!("{}\n", e.token).as_bytes(), 0o600)?;
     let dropin = config::conf_dir(path).join("05-server.toml");
-    std::fs::create_dir_all(config::conf_dir(path))?;
+    let token_line = if user_dir { format!("token_file = {}\n", toml::Value::String(token_file.display().to_string())) } else { String::new() };
     configure::write_file(
         &dropin,
         format!(
             "# Written by `secpipe enroll`. Reports go to this secpipe server; the host token is in\n\
-             # {}. Re-enroll to change it.\n[server]\nurl = \"{url}\"\n",
+             # {}. Re-enroll to change it.\n[server]\nurl = \"{url}\"\n{token_line}",
             token_file.display()
         )
         .as_bytes(),

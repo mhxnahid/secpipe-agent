@@ -41,7 +41,8 @@ max_depth = 4                    # directory levels searched below each root or 
 include_dev = true               # development dependencies run on a development machine
 skip_paths = []                  # path prefixes never inspected
 ignore = []                      # finding keys, or "<type>/<name>" for a package everywhere, e.g. ["npm/lodash"]
-vulns = true                     # match packages against vulnerability databases with a local Trivy
+vulns = true                     # match packages against vulnerability databases
+server = true                    # when enrolled: upload the inventory, the secpipe server matches it (false: local Trivy only)
 trivy = "trivy"                  # binary name or path
 trivy_timeout_secs = 600
 

@@ -9,6 +9,11 @@
   `--json`, `--no-vulns`, `--fail-on <severity>` (exit status 1). Settings in `[scan]`; without root
   the config is read from `~/.config/secpipe/config.toml`. Projects are identified by git
   remote + directory (`repo`, `subdir`).
+- `secpipe enroll --kind workstation` (default without root and on macOS) registers a
+  development machine with a secpipe server; no root needed, config and token live in
+  `~/.config/secpipe/`. An enrolled machine's `secpipe scan` uploads its inventory and the
+  server matches it (`POST /api/v1/scan`), so no local Trivy is needed; `--local` or
+  `[scan] server = false` keeps a scan on the machine.
 - `apps` inventory: reads `Cargo.lock` (type `cargo`, kind `rust`), `pnpm-lock.yaml`,
   `yarn.lock` and `bun.lock`; these files also mark a directory as a project. Discovery no
   longer descends into `target/`.

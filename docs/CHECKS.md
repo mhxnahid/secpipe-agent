@@ -159,14 +159,26 @@ normalized (PEP 503: lowercase, `-`).
 
 ## `secpipe scan` (development machines, CI)
 
-Not a scheduled check: a command you run in a checkout. Works on Linux and macOS, needs no
-root, and sends nothing anywhere. Config: `[scan]`.
+Not a scheduled check: a command you run in a checkout. Works on Linux and macOS and needs
+no root. Config: `[scan]`.
+
+Vulnerabilities are matched in one of two ways:
+
+- **Enrolled with a secpipe server** (`secpipe enroll --kind workstation …`, no root): the
+  package inventory is uploaded, the server answers with the vulnerable packages and keeps
+  the inventory, so the machine and its projects show up there. No Trivy needed locally.
+  `--local` (or `[scan] server = false`) skips the server for one run. If the server can't
+  be reached, the local Trivy is used and the summary says nothing was uploaded.
+- **Not enrolled:** a local [Trivy](https://trivy.dev), when installed. Nothing is sent
+  anywhere. Without Trivy the packages are only listed.
 
 ```bash
 secpipe scan                      # projects under [scan] roots, else the current directory
 secpipe scan ~/projects/shop      # one repository (sub-projects are found too)
 secpipe scan --details            # with each finding's details, fix and silence line
 secpipe scan --fail-on error      # exit status 1 if anything is error or worse (git hook, CI)
+secpipe scan --local              # do not contact the secpipe server
+secpipe scan --no-vulns           # only list packages and check settings
 secpipe scan --json               # machine-readable; also saved as last-scan.json
 ```
 
@@ -175,7 +187,7 @@ default) and reports, per project:
 
 | Check | Key | Sev | Meaning | Fix | Silence |
 |---|---|---|---|---|---|
-| `vulns` | `<path>:<type>/<name>` | error (critical/high advisory), warning (medium), info (low/unknown) | the locked version of a package has known vulnerabilities. Matched locally by [Trivy](https://trivy.dev) when it is installed; without it the packages are listed and the summary says vulnerabilities were not checked | the details name the fixed versions and the update command | `[scan] ignore = ["<type>/<name>"]` (every project) or the full key (one project) |
+| `vulns` | `<path>:<type>/<name>` | error (critical/high advisory), warning (medium), info (low/unknown) | the locked version of a package has known vulnerabilities (matched by the secpipe server or the local Trivy; otherwise the summary says vulnerabilities were not checked) | the details name the fixed versions and the update command | `[scan] ignore = ["<type>/<name>"]` (every project) or the full key (one project) |
 | `apps` | `laravel-debug:<path>`, `app-key:<path>`, `public-secrets:<path>` | as in the table above | as above | as above | `[scan] ignore` with the key |
 
 `env-readable` and `storage-world-writable` are not reported by `scan`: file modes on a
@@ -184,6 +196,13 @@ single-user development machine say little.
 Each project carries `repo` (the git remote without scheme, credentials or `.git`, e.g.
 `github.com/acme/shop`) and `subdir` (its directory inside the repository), so the same
 project is recognizable on another machine. Remotes that are local paths are left out.
+
+What an upload contains: OS, architecture, agent version, and per project its path, `repo`,
+`subdir`, kinds, package names and versions, and the `apps` findings above. No file
+contents. A scan of the configured `[scan] roots` (no path argument) replaces what the
+server knows about the machine; a scan of given paths only adds or updates those projects.
+`[scan] ignore` applies to what `scan` prints and to the uploaded `apps` findings; the
+server computes its own `vulns` findings from the inventory.
 
 The result is kept in `$XDG_STATE_HOME/secpipe/last-scan.json` (default
 `~/.local/state/secpipe/`; for root: `<state_dir>/last-scan.json`), next to the SBOM handed

@@ -158,7 +158,7 @@ impl Editor {
         let url = self.text("Server URL (e.g. https://secpipe.example.com)", &self.cfg.server.url.clone().unwrap_or_default(), valid_http_url)?;
         let token = self.text("Enroll token (spe_…)", "", required)?;
         let name = self.text("Host name to register", &self.cfg.host_name(), required)?;
-        match crate::enroll(path, &url, &token, Some(&name)) {
+        match crate::enroll(path, &url, &token, Some(&name), None) {
             Ok(_) => {
                 let u = url.trim_end_matches('/').to_string();
                 self.cfg.server.url = Some(u.clone());

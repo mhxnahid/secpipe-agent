@@ -93,6 +93,11 @@ Report to a secpipe server (a central collector that stores reports, tracks host
 sends alerts for many servers or customers). `secpipe enroll --server <url> --token <enroll-token>`
 writes `url` to `conf.d/05-server.toml` and the host token to `token_file`.
 
+`--kind workstation` (the default without root, and on macOS) registers a development
+machine: it uploads `secpipe scan` results instead of scheduled reports, and the server
+does not expect it to report daily. Without root, the drop-in and the token go to
+`~/.config/secpipe/conf.d/05-server.toml` and `~/.config/secpipe/server.token`.
+
 | Key | Type | Default | Meaning |
 |---|---|---|---|
 | `url` | URL | unset | server base URL; unset = no server reporting |
@@ -107,7 +112,8 @@ Protocol (JSON over HTTPS), for anyone implementing a compatible server:
 
 | Request | Body / headers | Response |
 |---|---|---|
-| `POST /api/v1/enroll` | `{token, machine_id, hostname, name?, os, kernel, arch, agent_version}` | `{host, client, token}` |
+| `POST /api/v1/enroll` | `{token, machine_id, hostname, name?, os, kernel, arch, agent_version, kind?}` (`kind`: `server` or `workstation`) | `{host, client, token}` |
+| `POST /api/v1/scan` | `Authorization: Bearer <host token>`, `{agent_version, os, arch, complete, record, projects: [{path, repo?, subdir?, kinds, packages, findings}]}` (`complete`: this is the machine's whole inventory; `record: false`: match only) | `{vulnerable: [{type, name, version, advisories: [{id, severity, title, fixed, url}]}]}` |
 | `POST /api/v1/report` | `Authorization: Bearer <host token>`, the report JSON (`secpipe run --json`) | 2xx accepted; 4xx rejected (not retried); 5xx/network error → outbox |
 | `GET /api/v1/whoami` | `Authorization: Bearer <host token>` | `{host, client}` (used by `doctor`) |
 
@@ -187,7 +193,8 @@ For `secpipe scan` (development machines and CI; see
 | `include_dev` | `true` | include development dependencies |
 | `skip_paths` | `[]` | path prefixes never inspected (`~` allowed) |
 | `ignore` | `[]` | finding keys never reported: an exact key, or `"<type>/<name>"` (e.g. `"npm/lodash"`) for that package in every project |
-| `vulns` | `true` | match packages against vulnerability databases with a local Trivy (same as not passing `--no-vulns`) |
+| `vulns` | `true` | match packages against vulnerability databases (`false` = always `--no-vulns`) |
+| `server` | `true` | when enrolled with a secpipe server: upload the inventory and let the server match it (`false` = always `--local`) |
 | `trivy` | `"trivy"` | Trivy binary: a name on `PATH` or a path |
 | `trivy_timeout_secs` | `600` | the first run downloads Trivy's database, which can take minutes |
 

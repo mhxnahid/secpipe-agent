@@ -1,9 +1,10 @@
 //! `secpipe scan`: on-demand scan of application projects, for development machines and CI.
 //!
 //! Reuses the `apps` check (discovery, package inventory, configuration findings) on the
-//! given directories and, when Trivy is installed, matches the packages against
-//! vulnerability databases locally. Needs no root, no enrollment and no systemd; nothing is
-//! sent anywhere. The result is printed and kept as `last-scan.json` in the state directory.
+//! given directories and matches the packages against vulnerability databases: through the
+//! secpipe server when the machine is enrolled (the server also keeps the inventory), else
+//! with a local Trivy when installed. Needs no root and no systemd; without a server nothing
+//! is sent anywhere. The result is printed and kept as `last-scan.json` in the state directory.
 use crate::checks::apps::{self, Package};
 use crate::config::{AppsCfg, Config};
 use crate::model::{Finding, Outcome, Severity};
@@ -25,6 +26,8 @@ pub struct Opts {
     pub json: bool,
     pub details: bool,
     pub no_vulns: bool,
+    /// Don't contact the secpipe server.
+    pub local: bool,
     pub fail_on: Option<Severity>,
 }
 
@@ -37,7 +40,7 @@ pub struct ScanReport {
     pub started_at: String,
     pub duration_ms: u128,
     pub roots: Vec<String>,
-    /// "trivy", or "none" with the reason in `vulns_note`.
+    /// "server", "trivy", or "none" with the reason in `vulns_note`.
     pub vulns_source: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vulns_note: Option<String>,
@@ -96,12 +99,27 @@ pub fn run(cfg: &Config, opts: &Opts) -> Result<bool> {
         projects.push(ScanProject { path: p.path, repo, subdir, kinds: p.kinds, findings: o.findings, packages: p.packages });
     }
 
+    for p in &mut projects {
+        p.findings.retain(|f| !ignored(&cfg.scan.ignore, &f.key));
+    }
+    // the whole configured set was scanned: the server may forget projects that are gone
+    let complete = opts.paths.is_empty() && !cfg.scan.roots.is_empty();
+    let use_server = cfg.server.url.is_some() && cfg.scan.server && !opts.local;
     let (vulns_source, vulns_note) = if opts.no_vulns || !cfg.scan.vulns {
         ("none", Some("vulnerability matching is turned off".to_string()))
     } else {
-        match match_vulns(cfg, &mut projects) {
-            Ok(()) => ("trivy", None),
-            Err(e) => ("none", Some(format!("{e:#}"))),
+        let via_server = if use_server { Some(server_vulns(cfg, &mut projects, complete)) } else { None };
+        match via_server {
+            Some(Ok(())) => ("server", None),
+            other => {
+                let server_err = other.and_then(Result::err).map(|e| format!("secpipe server: {e:#}"));
+                match (match_vulns(cfg, &mut projects), server_err) {
+                    (Ok(()), None) => ("trivy", None),
+                    (Ok(()), Some(se)) => ("trivy", Some(format!("{se}; matched with the local Trivy, nothing was uploaded"))),
+                    (Err(e), None) => ("none", Some(format!("{e:#}"))),
+                    (Err(e), Some(se)) => ("none", Some(format!("{se}; {e:#}"))),
+                }
+            }
         }
     };
     for p in &mut projects {
@@ -251,14 +269,57 @@ fn normalize_remote(url: &str) -> Option<String> {
     (!host.is_empty() && !path.is_empty() && url.split_once("://").is_none_or(|(s, _)| s != "file")).then(|| format!("{}/{path}", host.to_lowercase()))
 }
 
+// ---------------------------------------------------------------- vulnerabilities (secpipe server)
+
+/// Upload the inventory to the secpipe server this machine is enrolled with; it answers
+/// with the vulnerable packages and keeps the inventory for its own UI and alerts.
+fn server_vulns(cfg: &Config, projects: &mut [ScanProject], complete: bool) -> Result<()> {
+    let agent = crate::report::http_agent(180);
+    let server = crate::report::server::Server::new(cfg, &agent)?.context("not enrolled")?;
+    let (id, ver, _) = util::os_release();
+    let body = serde_json::json!({
+        "agent_version": env!("CARGO_PKG_VERSION"),
+        "os": format!("{id}-{ver}"),
+        "arch": std::env::consts::ARCH,
+        "complete": complete,
+        "record": true,
+        "projects": &*projects,
+    });
+    let answer = server.scan(&serde_json::to_vec(&body)?)?;
+    let vulnerable: Vec<ServerVulnerable> = serde_json::from_value(answer["vulnerable"].clone()).context("scan response")?;
+    let by_pkg: HashMap<PkgKey, Vec<Vuln>> = vulnerable.into_iter().map(|v| ((v.kind, v.name, v.version), v.advisories)).collect();
+    for p in projects.iter_mut() {
+        for pkg in &p.packages {
+            if let Some(vs) = by_pkg.get(&(pkg.kind.to_string(), pkg.name.clone(), pkg.version.clone())) {
+                p.findings.push(vuln_finding(&p.path, pkg, vs));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct ServerVulnerable {
+    #[serde(rename = "type")]
+    kind: String,
+    name: String,
+    version: String,
+    #[serde(default)]
+    advisories: Vec<Vuln>,
+}
+
 // ---------------------------------------------------------------- vulnerabilities (Trivy)
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Deserialize)]
 struct Vuln {
     id: String,
+    #[serde(default)]
     severity: String,
+    #[serde(default)]
     title: String,
+    #[serde(default)]
     fixed: String,
+    #[serde(default)]
     url: String,
 }
 
@@ -496,8 +557,10 @@ fn print(r: &ScanReport, details: bool) {
         count(Severity::Warning),
         count(Severity::Info)
     );
-    if let Some(note) = &r.vulns_note {
-        println!("vulnerabilities: not checked ({note})");
+    match (r.vulns_source, &r.vulns_note) {
+        ("none", Some(note)) => println!("vulnerabilities: not checked ({note})"),
+        (src, Some(note)) => println!("vulnerabilities: matched by {src} (note: {note})"),
+        (src, None) => println!("vulnerabilities: matched by {}", if src == "server" { "the secpipe server (inventory uploaded)" } else { src }),
     }
     if !details && !all.is_empty() {
         println!("details and fixes: secpipe scan --details");
