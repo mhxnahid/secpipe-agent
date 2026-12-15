@@ -60,6 +60,32 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # `secpipe scan` also runs on macOS (development machines). No macOS package is published
+  # yet; this keeps it building and working there.
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Test and build
+        run: |
+          cargo test --release
+          cargo build --release
+
+      - name: Scan smoke test
+        run: |
+          bin=target/release/secpipe
+          "$bin" --version
+          "$bin" scan . --no-vulns
+          "$bin" scan . --no-vulns --json | jq -e '.projects[0].kinds | index("rust")' > /dev/null
+          ! "$bin" run --dry-run     # host checks refuse to run outside Linux
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: secpipe-macos-arm64
+          path: target/release/secpipe
+          if-no-files-found: error
+
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
