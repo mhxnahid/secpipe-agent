@@ -15,6 +15,8 @@ S3-compatible storage. Built for 1 GB VMs: peak RAM ~20–30 MB, unit cap 128 MB
 |---|---|
 | Test (unit) | `docker run --rm -v "$PWD":/src -v secpipe-cargo:/usr/local/cargo/registry -v secpipe-target:/src/target -w /src ghcr.io/rust-cross/cargo-zigbuild:latest cargo test` |
 | Full build (tests + amd64/arm64 .deb) | `scripts/build.sh` → `dist/` |
+| Dry-run a build on real hosts | `scripts/test-host.sh user@host …` |
+| Release | `scripts/release.sh <ver> [--test-host user@host]…` |
 | Compile check only (macOS ok) | `cargo check` |
 | Run on a host, no reporting | `secpipe -c /dev/null run daily --dry-run` |
 | Machine-readable outputs | `secpipe run --json`, `secpipe check <name> --json`, `secpipe checks --json` |
@@ -82,9 +84,10 @@ Tags give `host` and `check`; fingerprint/title gives the key. Look up the key i
 host's `/etc/secpipe/conf.d/50-host.toml`, never a code change.
 
 ### Release
-Bump `version` in `Cargo.toml` + date the `CHANGELOG.md` section → `scripts/build.sh` →
-dry-run on Debian + Ubuntu → commit → `git tag v<ver>` and push it (only with the user's OK);
-GitHub Actions builds and publishes the release. See `DEVELOPMENT.md#releasing`.
+Only with the user's OK: `scripts/release.sh <ver> --test-host <debian> --test-host <ubuntu>`
+(bump, changelog date, build, host dry-runs, commit, push, CI, tag, release, asset check).
+Don't hand-roll these steps. Changelog entries go under `## Unreleased` as you work. See
+`DEVELOPMENT.md#releasing`.
 
 ## Definition of done
 

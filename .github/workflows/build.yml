@@ -29,7 +29,7 @@ jobs:
           fi
 
       - name: Lint shell scripts
-        run: shellcheck install.sh scripts/build.sh packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
+        run: shellcheck install.sh scripts/build.sh scripts/release.sh scripts/test-host.sh packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
 
       - name: Build (tests + amd64/arm64 static binaries + .deb)
         env:

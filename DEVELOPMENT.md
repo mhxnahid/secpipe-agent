@@ -165,20 +165,33 @@ Every push and pull request runs the same build: unit tests, both static binarie
 `.deb`s, a smoke test and an install/purge test on an Ubuntu runner. The packages are
 attached to the run as the `secpipe-debs` artifact.
 
-1. Update `version` in `Cargo.toml` and move the `CHANGELOG.md` entries under
-   `## <ver> — YYYY-MM-DD` (that section becomes the release notes).
-2. Dry-run the CI artifact (or a local `scripts/build.sh` build) on one Debian and one
-   Ubuntu host, then install on both and run `secpipe doctor` and `secpipe test`.
-3. Commit, then tag and push:
+Add entries under `## Unreleased` in `CHANGELOG.md` as you go. Then:
 
-   ```bash
-   git tag v<ver> && git push origin main v<ver>
-   ```
+```bash
+scripts/release.sh 0.5.1 --test-host root@debian-vm --test-host root@ubuntu-vm
+```
 
-4. The workflow checks that the tag matches `Cargo.toml`, builds, and creates the GitHub
-   release with `secpipe_<ver>_{amd64,arm64}.deb`, the stable-named
-   `secpipe_{amd64,arm64}.deb` (what `releases/latest/download/` serves), `SHA256SUMS` and
-   `install.sh` (the one-line installer; test changes to it in a container first).
+The script does the whole release and stops at the first problem:
+
+1. checks: on `main`, clean, in sync with `origin`, tag not taken, version newer than
+   `Cargo.toml`, entries under `## Unreleased`;
+2. bumps `Cargo.toml`/`Cargo.lock`, renames `## Unreleased` to `## <ver> — <date>` (that
+   section becomes the release notes);
+3. `scripts/build.sh` (tests + both `.deb`s);
+4. with `--test-host`: `scripts/test-host.sh` dry-runs the built package on each host under
+   the production limits (prints memory peak and CPU time; nothing installed or sent);
+5. asks before pushing (`--yes` skips the question); anything failing up to here undoes
+   the version bump;
+6. commits `Release <ver>`, pushes `main`, waits for CI, tags `v<ver>`, pushes the tag,
+   waits for the release workflow and checks that every asset is there.
+
+`scripts/test-host.sh user@host …` also works on its own after `scripts/build.sh`.
+
+The workflow checks that the tag matches `Cargo.toml`, builds, and creates the GitHub
+release with `secpipe_<ver>_{amd64,arm64}.deb`, the stable-named
+`secpipe_{amd64,arm64}.deb` (what `releases/latest/download/` serves), `SHA256SUMS`,
+`install.sh` (the one-line installer; test changes to it in a container first) and the
+macOS binary `secpipe_<ver>_macos_arm64.tar.gz` (+ `.sha256`).
 
 The Debian `Maintainer` field comes from the repository variable `DEB_MAINTAINER`
 (Settings → Secrets and variables → Actions → Variables), with a built-in fallback. Locally:

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `scripts/release.sh` and `scripts/test-host.sh`: one command for a release (checks,
+  version bump, build, host dry-runs, push, CI, tag, asset check). Development only; the
+  package is unchanged.
+
 ## 0.5.0 — 2026-12-15
 
 - New `secpipe scan [paths]`: scans application projects on a development machine or in CI.
