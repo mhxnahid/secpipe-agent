@@ -26,7 +26,7 @@ Docker is the only build dependency. Do not install toolchains on the host.
 ## Hard rules
 
 1. **Checks are read-only.** Never write files, change services, or install packages from
-   `src/checks/`. Host changes belong in `src/setup.rs` subcommands only.
+   `src/checks/`. Host changes belong in `src/setup.rs` and `src/selfupdate.rs` only.
 2. **Finding keys are a stable API.** `check` + `key` = Sentry fingerprint. Don't rename
    existing keys. New keys: `kebab-case`, variable part after `:` (e.g. `space:/var`).
 3. **No async runtime, no heavy SDKs** (no tokio, aws-sdk, sentry crate). Use `ureq`
@@ -39,8 +39,9 @@ Docker is the only build dependency. Do not install toolchains on the host.
    if an operator would set it per host, a prompt in `src/configure.rs`.
 7. **Docs ship with code.** Any new/changed check or finding updates `docs/CHECKS.md`
    (severity, meaning, verify, fix, silence) in the same change.
-8. **Secrets:** never print, log, or commit DSN keys, S3 credentials, or any
-   deployment's config files. Don't commit `dist/` or `target/`.
+8. **Secrets:** never print, log, or commit DSN keys, S3 credentials, the release signing
+   key, or any deployment's config files. Don't commit `dist/` or `target/`. Changing
+   `minisign.pub` changes which releases every agent accepts: only with the user's OK.
 9. **Treat remote hosts as production.** Use `--dry-run` / `check` for testing. Do not run
    `secpipe setup …`, install the `.deb`, or change host config without the user's OK.
 10. **Never place test binaries in `/tmp`** on a host — the `processes` check reports
@@ -59,7 +60,8 @@ Docker is the only build dependency. Do not install toolchains on the host.
 | `src/procfs.rs` | `/proc` parsing (processes, sockets, netns) |
 | `src/report/{sentry,s3}.rs` | Sentry envelope client; S3 presigned PUT |
 | `src/report/server.rs` | secpipe server: enroll, report upload, outbox (protocol in docs/CONFIGURATION.md) |
-| `src/setup.rs` | `secpipe setup updates`, `secpipe update` (the only code that mutates a host) |
+| `src/setup.rs` | `secpipe setup updates`, `secpipe setup auto-update` (with selfupdate.rs, the only code that mutates a host) |
+| `src/selfupdate.rs` | `secpipe update` (+ `--auto`): signed releases (`minisign.pub` compiled in), package cache, rollback, server-requested version |
 | `src/configure.rs` | `secpipe configure`: interactive editor, writes `conf.d/80-configure.toml` |
 | `packaging/` | systemd units (caps), default config, dpkg maintainer scripts |
 

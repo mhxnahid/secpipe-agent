@@ -1,0 +1,12 @@
+[Unit]
+Description=secpipe: install the agent version the secpipe server asks for
+Documentation=https://github.com/mhxnahid/secpipe-agent/blob/main/docs/OPERATIONS.md#automatic-agent-updates
+
+[Path]
+# written by `secpipe run` when the server's reply names another version;
+# enabled by `secpipe setup auto-update`
+PathExists=/var/lib/secpipe/update-wanted
+Unit=secpipe-update.service
+
+[Install]
+WantedBy=paths.target

@@ -286,6 +286,9 @@ fn server_vulns(cfg: &Config, projects: &mut [ScanProject], complete: bool) -> R
         "projects": &*projects,
     });
     let answer = server.scan(&serde_json::to_vec(&body)?)?;
+    if let Some(v) = answer["agent"]["version"].as_str().filter(|v| *v != env!("CARGO_PKG_VERSION")) {
+        eprintln!("note: the secpipe server suggests secpipe {v} (this is {})", env!("CARGO_PKG_VERSION"));
+    }
     let vulnerable: Vec<ServerVulnerable> = serde_json::from_value(answer["vulnerable"].clone()).context("scan response")?;
     let by_pkg: HashMap<PkgKey, Vec<Vuln>> = vulnerable.into_iter().map(|v| ((v.kind, v.name, v.version), v.advisories)).collect();
     for p in projects.iter_mut() {

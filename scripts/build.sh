@@ -23,6 +23,7 @@ docker run --rm -v "$PWD":/src -v secpipe-cargo:/usr/local/cargo/registry -v sec
     for u in packaging/systemd/*; do install -Dm644 "$u" $root/lib/systemd/system/$(basename "$u"); done
     install -Dm644 config.example.toml                       $root/usr/share/doc/secpipe/config.example.toml
     install -Dm644 README.md                                 $root/usr/share/doc/secpipe/README.md
+    install -Dm644 minisign.pub                              $root/usr/share/doc/secpipe/minisign.pub
     for d in docs/*.md; do install -Dm644 "$d" $root/usr/share/doc/secpipe/$(basename "$d"); done
     { printf "Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/\nUpstream-Name: secpipe\n\nFiles: *\nCopyright: 2026 mxnwire\nLicense: AGPL-3.0-only\n\nLicense: AGPL-3.0-only\n"; sed "s/^$/./; s/^/ /" LICENSE; } > $root/usr/share/doc/secpipe/copyright
     mkdir -p $root/DEBIAN

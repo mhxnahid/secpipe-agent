@@ -84,6 +84,42 @@ gives you one place to see everything. The agent's side:
 
 The protocol is documented in [CONFIGURATION.md](CONFIGURATION.md#server).
 
+## Automatic agent updates
+
+With a secpipe server, upgrading the agent fleet doesn't need SSH. Off by default; per host:
+
+```bash
+sudo secpipe setup auto-update          # on   (--off to turn it off again)
+# or at install time: … | sudo SECPIPE_AUTO_UPDATE=1 SECPIPE_SERVER=… SECPIPE_ENROLL_TOKEN=… sh
+```
+
+How it works:
+
+1. On the server, set **Agent version** for a client (client settings), and optionally
+   override it per host (host page → *Agent version*: a version to pin, `hold` to never ask
+   that host, empty to follow the client). Roll out by moving one client first.
+2. The server's reply to each report names that version. When it differs from the running
+   one, `secpipe run` writes it to `/var/lib/secpipe/update-wanted`.
+3. `secpipe-update.path` (enabled by `setup auto-update`) sees the file and starts
+   `secpipe-update.service`, which runs `secpipe update --auto`: it removes the request,
+   downloads the release, **refuses it unless `SHA256SUMS` is signed by the secpipe release
+   key**, checks the package's checksum, installs it, and checks that the new binary runs
+   and accepts this host's configuration. If that check fails, it reinstalls the previous
+   version (kept in `/var/lib/secpipe/packages/`).
+4. The outcome is in `/var/lib/secpipe/update-status.json`, `secpipe doctor` and
+   `journalctl -u secpipe-update.service`. A failure becomes the finding
+   `secpipe-update-failed:<version>`; the next report retries while the server still asks
+   for that version. The server's host list marks hosts that run another version than
+   asked.
+
+The server only names a version: it can't send a package, and a server or mirror that
+names a version nobody signed gets nothing installed. Downgrades work the same way (set an
+older signed version). Without auto-update, `secpipe run` only prints what the server asks
+for, and you upgrade with `sudo secpipe update --to <version>`.
+
+Hosts on 0.5.0 or older need one manual upgrade first (`sudo secpipe update`, or the
+install command); auto-update works from 0.5.1 on.
+
 ## Fleet rollout
 
 secpipe has no rollout dependency: it's a `.deb` plus TOML drop-ins, so any tool works

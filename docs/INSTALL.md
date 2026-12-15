@@ -71,6 +71,16 @@ sha256sum -c --ignore-missing SHA256SUMS
 Each release has both names (`secpipe_<arch>.deb` and `secpipe_<version>_<arch>.deb`) and
 one `SHA256SUMS` covering them. Don't install if the checksum line doesn't say `OK`.
 
+From 0.5.1 on, `SHA256SUMS` is signed. Check the signature (the key is also in
+`minisign.pub` in the repository and on each release); `install.sh` does this itself when
+`minisign` is installed:
+
+```bash
+sudo apt-get install minisign
+curl -fsSL -O "$BASE/SHA256SUMS.minisig"
+minisign -Vm SHA256SUMS -P RWT+jGCW1X83zSHJezHUTJjiFIicahod9BRWAOCS1UX2ADlbCAhA8Aj0
+```
+
 No internet on the VM? Download on another machine and `scp` the files over. To build the
 packages yourself, see [DEVELOPMENT.md](../DEVELOPMENT.md#quick-start).
 
@@ -201,12 +211,21 @@ From 0.4.1:
 ```bash
 sudo secpipe update             # latest release
 secpipe update --check          # only show whether there is one
-sudo secpipe update --to 0.4.1  # a specific version (also downgrades)
+sudo secpipe update --to 0.5.1  # a specific version (also downgrades)
 ```
 
-It downloads `secpipe_<version>_<arch>.deb` from the GitHub release, checks it against the
-release's `SHA256SUMS`, and installs it with apt. The download is kept in
-`/var/lib/secpipe/update/` only while installing.
+It downloads `SHA256SUMS` and its signature `SHA256SUMS.minisig` from the GitHub release,
+checks the signature against the release key built into secpipe (`minisign.pub` in the
+repository), then checks `secpipe_<version>_<arch>.deb` against `SHA256SUMS` and installs
+it with apt. Releases from 0.5.1 on are signed; older ones are refused unless you add
+`--allow-unsigned` (checksum only). Verified packages are kept in
+`/var/lib/secpipe/packages/` (the newest few) so an automatic update can roll back.
+
+`SECPIPE_RELEASE_URL` points `secpipe update` at a mirror with the same layout
+(`latest/download/<file>`, `download/v<version>/<file>`); signatures are still checked.
+
+With a secpipe server, the agent can also update itself to the version the server asks
+for: see [OPERATIONS.md](OPERATIONS.md#automatic-agent-updates).
 
 Older versions (or no `secpipe` yet): re-run the install command, or download the new
 `.deb` as in step 1 and `sudo apt-get install ./secpipe_<arch>.deb`:

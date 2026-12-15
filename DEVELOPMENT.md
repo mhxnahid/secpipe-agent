@@ -193,6 +193,14 @@ release with `secpipe_<ver>_{amd64,arm64}.deb`, the stable-named
 `install.sh` (the one-line installer; test changes to it in a container first) and the
 macOS binary `secpipe_<ver>_macos_arm64.tar.gz` (+ `.sha256`).
 
+**Signing.** The release job signs `SHA256SUMS` with minisign (`SHA256SUMS.minisig`) using
+the repository secret `MINISIGN_SECRET_KEY` (an unencrypted minisign Ed25519 secret key,
+`minisign -G -E -W`), and checks the result against `minisign.pub`. Agents only install
+releases signed by a key in `minisign.pub`; `install.sh` carries the same key in
+`RELEASE_KEY` (CI checks they match). To rotate: add the new public key to `minisign.pub`
+(and `install.sh`), release, wait until the fleet runs that release, then switch the secret
+to the new key and drop the old one in the next release.
+
 The Debian `Maintainer` field comes from the repository variable `DEB_MAINTAINER`
 (Settings → Secrets and variables → Actions → Variables), with a built-in fallback. Locally:
 `DEB_MAINTAINER="Your Name <you@example.com>" scripts/build.sh`.

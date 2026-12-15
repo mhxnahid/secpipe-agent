@@ -31,6 +31,11 @@ jobs:
       - name: Lint shell scripts
         run: shellcheck install.sh scripts/build.sh scripts/release.sh scripts/test-host.sh packaging/debian/postinst packaging/debian/prerm packaging/debian/postrm
 
+      - name: install.sh carries the release key from minisign.pub
+        run: |
+          key=$(grep -v '^untrusted comment:' minisign.pub | head -1)
+          grep -qx "RELEASE_KEY=\"$key\"" install.sh || { echo "::error::RELEASE_KEY in install.sh differs from minisign.pub"; exit 1; }
+
       - name: Build (tests + amd64/arm64 static binaries + .deb)
         env:
           DEB_MAINTAINER: ${{ vars.DEB_MAINTAINER || 'mxnwire <45322767+mhxnahid@users.noreply.github.com>' }}
@@ -115,18 +120,32 @@ jobs:
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_IMAGE: jedisct1/minisign@sha256:7e50f6eed1996662c553b68f550aa4a45ecc519f40fabd8ff2d5eab4b871b3d3
         run: |
           v=${GITHUB_REF_NAME#v}
           cd dist
           # stable names so /releases/latest/download/<name> always works
           cp "secpipe_${v}_amd64.deb" secpipe_amd64.deb
           cp "secpipe_${v}_arm64.deb" secpipe_arm64.deb
-          sha256sum secpipe_*.deb > SHA256SUMS
+          sha256sum secpipe_*.deb secpipe_*_macos_arm64.tar.gz > SHA256SUMS
           cp ../install.sh .
           cat SHA256SUMS
+          # sign SHA256SUMS; agents (`secpipe update`) refuse releases without a valid signature
+          [ -n "$MINISIGN_SECRET_KEY" ] || { echo "::error::secret MINISIGN_SECRET_KEY is not set"; exit 1; }
+          umask 077
+          printf '%s\n' "$MINISIGN_SECRET_KEY" > "$RUNNER_TEMP/release.key"
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD":/w -v "$RUNNER_TEMP/release.key":/k/release.key:ro \
+            "$MINISIGN_IMAGE" -S -s /k/release.key -m /w/SHA256SUMS -t "secpipe $v SHA256SUMS"
+          rm -f "$RUNNER_TEMP/release.key"
+          umask 022
+          docker run --rm -v "$PWD":/w:ro -v "$GITHUB_WORKSPACE/minisign.pub":/k/minisign.pub:ro \
+            "$MINISIGN_IMAGE" -V -p /k/minisign.pub -m /w/SHA256SUMS
+          cp ../minisign.pub .
           # release notes = this version's CHANGELOG section
           awk -v v="$v" '$0 ~ "^## "v"( |$)" {p=1; next} /^## / {p=0} p' ../CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "secpipe $v" > notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
             --title "secpipe $v" --notes-file notes.md \
-            secpipe_*.deb SHA256SUMS install.sh secpipe_*_macos_arm64.tar.gz secpipe_*_macos_arm64.tar.gz.sha256
+            secpipe_*.deb SHA256SUMS SHA256SUMS.minisig minisign.pub install.sh \
+            secpipe_*_macos_arm64.tar.gz secpipe_*_macos_arm64.tar.gz.sha256

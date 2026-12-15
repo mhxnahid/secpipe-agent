@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Signed releases.** `SHA256SUMS` is signed with minisign (`SHA256SUMS.minisig`, key in
+  `minisign.pub`, built into the agent). `secpipe update` refuses releases without a valid
+  signature; `--allow-unsigned` installs older, unsigned ones by hand (checksum only).
+  `install.sh` checks the signature when `minisign` is installed.
+- **Automatic agent updates** (opt-in): `secpipe setup auto-update` enables
+  `secpipe-update.path`. When the secpipe server's reply names another agent version,
+  `secpipe run` records it and `secpipe-update.service` (`secpipe update --auto`)
+  installs it: signed releases only, rolled back if the new version doesn't run or rejects
+  the host's config. Outcome in `/var/lib/secpipe/update-status.json` and `secpipe doctor`;
+  failures are reported as `updates` finding `secpipe-update-failed:<version>`.
+  `install.sh`: `SECPIPE_AUTO_UPDATE=1`.
+- `secpipe update` keeps the newest verified packages in `/var/lib/secpipe/packages/` (for
+  rollback), waits for a running apt instead of failing on its lock, and honours
+  `SECPIPE_RELEASE_URL` (a mirror; signatures still checked).
+
 - `scripts/release.sh` and `scripts/test-host.sh`: one command for a release (checks,
   version bump, build, host dry-runs, push, CI, tag, asset check). Development only; the
   package is unchanged.

@@ -7,13 +7,16 @@
 //!   POST <url>/api/v1/report   Authorization: Bearer <host token>, body: report JSON
 //!   POST <url>/api/v1/scan     Authorization: Bearer <host token>, body: `secpipe scan` result
 //!                              → {vulnerable: [{type, name, version, advisories: [...]}]}
+//!   Replies to report and scan may name the agent version the server wants this host to
+//!   run: {"agent": {"version": "1.2.3"}} (see `selfupdate.rs`).
 //!   GET  <url>/api/v1/whoami   Authorization: Bearer <host token> → {host, client}
 use crate::config::Config;
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 
 pub enum Delivery {
-    Sent,
+    /// Accepted; the reply's `agent.version`, if the server wants another version.
+    Sent(Option<String>),
     /// The server refused it (bad token, invalid report): retrying won't help.
     Rejected(String),
     /// Network problem or server error: keep it for later.
@@ -46,7 +49,7 @@ impl<'a> Server<'a> {
                 let code = r.status().as_u16();
                 let text = r.body_mut().read_to_string().unwrap_or_default();
                 match code {
-                    200..=299 => Delivery::Sent,
+                    200..=299 => Delivery::Sent(wanted_version(&text)),
                     408 | 429 => Delivery::Failed(format!("http {code}")),
                     400..=499 => Delivery::Rejected(format!("http {code}: {}", error_text(&text))),
                     _ => Delivery::Failed(format!("http {code}")),
@@ -85,6 +88,12 @@ impl<'a> Server<'a> {
         let v: serde_json::Value = serde_json::from_str(&text)?;
         Ok((v["client"].as_str().unwrap_or_default().to_string(), v["host"].as_str().unwrap_or_default().to_string()))
     }
+}
+
+/// `{"agent": {"version": "1.2.3"}}` in a server reply.
+pub fn wanted_version(body: &str) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    v["agent"]["version"].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from)
 }
 
 fn error_text(body: &str) -> String {
@@ -180,12 +189,13 @@ impl Outbox {
 }
 
 /// Send queued reports, then this one. Unsent reports stay in the outbox for the next run.
-pub fn deliver(server: &Server, outbox: &Outbox, schedule: &str, body: &[u8]) -> Result<String> {
+/// Send queued reports, then this one. Ok((message, version the server wants)).
+pub fn deliver(server: &Server, outbox: &Outbox, schedule: &str, body: &[u8]) -> Result<(String, Option<String>)> {
     let mut flushed = 0;
     for f in outbox.pending() {
         let Ok(queued) = std::fs::read(&f) else { continue };
         match server.send(&queued) {
-            Delivery::Sent => {
+            Delivery::Sent(_) => {
                 let _ = std::fs::remove_file(&f);
                 flushed += 1;
             }
@@ -200,7 +210,7 @@ pub fn deliver(server: &Server, outbox: &Outbox, schedule: &str, body: &[u8]) ->
         }
     }
     match server.send(body) {
-        Delivery::Sent => Ok(if flushed > 0 { format!("report sent (+{flushed} queued)") } else { "report sent".into() }),
+        Delivery::Sent(wanted) => Ok((if flushed > 0 { format!("report sent (+{flushed} queued)") } else { "report sent".into() }, wanted)),
         Delivery::Rejected(e) => bail!("rejected: {e}"),
         Delivery::Failed(e) => {
             outbox.push(schedule, body)?;
@@ -212,6 +222,14 @@ pub fn deliver(server: &Server, outbox: &Outbox, schedule: &str, body: &[u8]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wanted() {
+        assert_eq!(wanted_version(r#"{"ok":true,"agent":{"version":"0.5.1"}}"#).as_deref(), Some("0.5.1"));
+        assert_eq!(wanted_version(r#"{"ok":true}"#), None);
+        assert_eq!(wanted_version(r#"{"agent":{"version":""}}"#), None);
+        assert_eq!(wanted_version("not json"), None);
+    }
 
     #[test]
     fn ioreg_uuid() {

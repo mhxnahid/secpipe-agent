@@ -117,6 +117,12 @@ Protocol (JSON over HTTPS), for anyone implementing a compatible server:
 | `POST /api/v1/report` | `Authorization: Bearer <host token>`, the report JSON (`secpipe run --json`) | 2xx accepted; 4xx rejected (not retried); 5xx/network error → outbox |
 | `GET /api/v1/whoami` | `Authorization: Bearer <host token>` | `{host, client}` (used by `doctor`) |
 
+Replies to `report`, `scan` and `whoami` may include `"agent": {"version": "1.2.3"}`: the
+secpipe version the server wants this host to run. Agents from 0.5.1 on write it to
+`<state_dir>/update-wanted`, which `secpipe-update.service` acts on when automatic updates
+are on (see [OPERATIONS.md](OPERATIONS.md#automatic-agent-updates)); `secpipe scan` only
+mentions it. Older agents ignore it.
+
 ## `[checks.updates]`
 
 | Key | Default | Meaning |

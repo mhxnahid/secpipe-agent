@@ -168,7 +168,9 @@ All settings: [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 
 - **Changes:** nothing during checks. Only commands you run yourself change the host:
   `secpipe setup updates` writes apt configuration, `secpipe update` installs a new
-  secpipe package. secpipe never updates itself on a schedule.
+  secpipe package (signed releases only). secpipe never updates itself unless you turn
+  that on with `secpipe setup auto-update`; then it installs the version your secpipe
+  server asks for, verified the same way, and rolls back if the new version fails its check.
 - **Sends to Sentry:** for each finding — server name, OS and kernel version,
   and the finding text. Process findings include the process's command line, which can
   contain arguments your applications pass. Use `allow_exe` or `min_severity` if that's a

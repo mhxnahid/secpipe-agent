@@ -5,6 +5,7 @@ mod model;
 mod procfs;
 mod report;
 mod scan;
+mod selfupdate;
 mod setup;
 mod util;
 
@@ -95,14 +96,20 @@ enum Cmd {
         #[arg(long, env = "SECPIPE_KIND", value_parser = ["server", "workstation"])]
         kind: Option<String>,
     },
-    /// Upgrade secpipe to the latest release (verified against its SHA256SUMS)
+    /// Upgrade secpipe to the latest release (signed SHA256SUMS + checksum verified)
     Update {
         /// Only show whether an update is available
         #[arg(long)]
         check: bool,
-        /// Install this version instead of the latest (also downgrades), e.g. 0.3.0
+        /// Install this version instead of the latest (also downgrades), e.g. 0.5.1
         #[arg(long, value_name = "VERSION")]
         to: Option<String>,
+        /// Also install releases without a signature (those before 0.5.1); checksum only
+        #[arg(long)]
+        allow_unsigned: bool,
+        /// Install the version the secpipe server asked for (run by secpipe-update.service)
+        #[arg(long, conflicts_with_all = ["check", "to", "allow_unsigned"])]
+        auto: bool,
     },
     /// Configure the host
     Setup {
@@ -118,6 +125,12 @@ enum SetupCmd {
         /// Allow automatic reboot at this time (HH:MM) when an update requires it.
         #[arg(long)]
         auto_reboot: Option<String>,
+    },
+    /// Let secpipe install the agent version the secpipe server asks for (signed releases only)
+    AutoUpdate {
+        /// Turn automatic agent updates off again
+        #[arg(long)]
+        off: bool,
     },
 }
 
@@ -178,7 +191,12 @@ fn real_main(cli: Cli) -> Result<()> {
             Ok(())
         }
         Cmd::Setup { what: SetupCmd::Updates { auto_reboot } } => setup::updates(auto_reboot.as_deref()),
-        Cmd::Update { check, to } => setup::self_update(check, to.as_deref()),
+        Cmd::Setup { what: SetupCmd::AutoUpdate { off } } => setup::auto_update(off),
+        Cmd::Update { auto: true, .. } => {
+            let cfg = Config::load(&cli.config).unwrap_or_default();
+            selfupdate::auto(&cfg.host.state_dir)
+        }
+        Cmd::Update { check, to, allow_unsigned, auto: false } => selfupdate::self_update(check, to.as_deref(), allow_unsigned),
         Cmd::Configure => configure::run(&cli.config),
         Cmd::Enroll { server, token, name, kind } => enroll(&cli.config, &server, &token, name.as_deref(), kind.as_deref()).map(|_| ()),
         Cmd::Scan { paths, json, details, no_vulns, local, fail_on } => {
@@ -303,7 +321,12 @@ fn run(cfg: &Config, schedule: Schedule, dry_run: bool, json: bool) -> Result<()
         Ok(Some(srv)) => {
             let outbox = report::server::Outbox::new(&cfg.host.state_dir, cfg.server.outbox_max);
             match report::server::deliver(&srv, &outbox, schedule.as_str(), &body) {
-                Ok(m) => eprintln!("server: {m}"),
+                Ok((m, wanted)) => {
+                    eprintln!("server: {m}");
+                    if let Some(note) = selfupdate::note_wanted(&cfg.host.state_dir, wanted.as_deref()) {
+                        eprintln!("server: {note}");
+                    }
+                }
                 Err(e) => problems.push(format!("server: {e:#}")),
             }
         }
@@ -373,7 +396,7 @@ fn test(cfg: &Config) -> Result<()> {
             data: Default::default(),
         });
         match srv.send(&serde_json::to_vec(&r)?) {
-            report::server::Delivery::Sent => println!("server: test report accepted by {} (forwarded to the client's Sentry project)", srv.url),
+            report::server::Delivery::Sent(_) => println!("server: test report accepted by {} (forwarded to the client's Sentry project)", srv.url),
             report::server::Delivery::Rejected(e) | report::server::Delivery::Failed(e) => anyhow::bail!("server: {e}"),
         }
     }
@@ -479,6 +502,22 @@ fn doctor(cfg: &Config) -> Result<()> {
         }
     } else {
         println!("[ -- ] s3: disabled");
+    }
+    let auto = selfupdate::auto_enabled();
+    let wanted = util::read(cfg.host.state_dir.join(selfupdate::WANTED_FILE)).map(|s| s.trim().to_string());
+    let last = selfupdate::read_status(&cfg.host.state_dir);
+    let detail = match (&wanted, &last) {
+        (Some(w), _) => format!("server asks for {w}"),
+        (None, Some(s)) if s.ok => format!("last: {} → {} at {}", s.from, s.to, s.at),
+        (None, Some(s)) => format!("last attempt {} → {} FAILED at {}: {}", s.from, s.to, s.at, s.error.as_deref().unwrap_or("?")),
+        (None, None) => "no update requested".into(),
+    };
+    let failed = last.as_ref().is_some_and(|s| !s.ok) && wanted.is_none();
+    let state = if auto { "on" } else { "off (sudo secpipe setup auto-update)" };
+    if failed {
+        line(false, "auto-update", format!("{state} — {detail}"));
+    } else {
+        println!("[{}] auto-update: {state} — {detail}", if auto { " ok " } else { " -- " });
     }
     for t in ["secpipe-daily.timer", "secpipe-weekly.timer"] {
         let active = util::run("systemctl", &["is-active", t], std::time::Duration::from_secs(10)).is_some_and(|r| r.stdout.trim() == "active");

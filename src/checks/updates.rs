@@ -108,6 +108,31 @@ pub fn run(ctx: &Ctx) -> anyhow::Result<Outcome> {
             );
         }
     }
+
+    // --- secpipe's own automatic update (secpipe-update.service), last 8 days
+    if let Some(st) = crate::selfupdate::read_status(&ctx.cfg.host.state_dir).filter(|s| !s.ok) {
+        let recent = time::OffsetDateTime::parse(&st.at, &time::format_description::well_known::Rfc3339)
+            .is_ok_and(|t| time::OffsetDateTime::now_utc() - t < time::Duration::days(8));
+        if recent && st.from == env!("CARGO_PKG_VERSION") {
+            o.add(
+                format!("secpipe-update-failed:{}", st.to),
+                Warning,
+                format!("secpipe could not update itself to {}", st.to),
+                format!(
+                    "The secpipe server asked for {}; this host still runs {}{}.\n{}\n\
+                     Verify: journalctl -u secpipe-update.service; cat {}/{}\n\
+                     Fix: sudo secpipe update --to {} (shows the error), or change the agent version on the server",
+                    st.to,
+                    st.from,
+                    if st.rolled_back { " (rolled back after the new version failed its check)" } else { "" },
+                    st.error.as_deref().unwrap_or(""),
+                    ctx.cfg.host.state_dir.display(),
+                    crate::selfupdate::STATUS_FILE,
+                    st.to
+                ),
+            );
+        }
+    }
     Ok(o)
 }
 

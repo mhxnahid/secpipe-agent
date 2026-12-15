@@ -1,0 +1,17 @@
+[Unit]
+Description=secpipe self-update (version requested by the secpipe server)
+Documentation=https://github.com/mhxnahid/secpipe-agent/blob/main/docs/OPERATIONS.md#automatic-agent-updates
+After=network-online.target
+Wants=network-online.target
+# at most a few attempts an hour, whatever writes the request file
+StartLimitIntervalSec=1h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+# Removes the request first (one attempt per request), installs signed releases only,
+# rolls back if the new version fails its check; outcome in /var/lib/secpipe/update-status.json.
+# Not sandboxed like the check units: it runs apt-get.
+ExecStart=/usr/bin/secpipe update --auto
+Nice=10
+TimeoutStartSec=30min

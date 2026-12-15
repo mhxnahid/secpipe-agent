@@ -21,6 +21,18 @@ or config, secrets (DSN, S3 keys) leaked to logs or reports, TLS verification by
 Out of scope: false negatives in detection heuristics (please open a normal issue with
 details instead), and vulnerabilities in Sentry or S3 servers themselves.
 
+## Release signing
+
+From 0.5.1, each release's `SHA256SUMS` is signed with minisign (Ed25519). The public key
+is [`minisign.pub`](minisign.pub), also built into the agent and `install.sh`:
+
+```
+RWT+jGCW1X83zSHJezHUTJjiFIicahod9BRWAOCS1UX2ADlbCAhA8Aj0
+```
+
+`secpipe update` (by hand or automatic) refuses releases whose signature doesn't verify.
+The secret key is a GitHub Actions secret used only by the release job.
+
 ## Supported versions
 
 Only the latest release receives fixes.

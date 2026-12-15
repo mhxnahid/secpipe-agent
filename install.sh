@@ -1,6 +1,7 @@
 #!/bin/sh
 # secpipe installer: downloads the .deb for this machine from GitHub Releases,
-# verifies it against SHA256SUMS and installs it with apt-get.
+# verifies it against SHA256SUMS (and SHA256SUMS against the release signature when
+# `minisign` is installed) and installs it with apt-get.
 #
 #   curl -fsSL https://github.com/mhxnahid/secpipe-agent/releases/latest/download/install.sh | sudo sh
 #
@@ -12,7 +13,12 @@
 # Enroll with a secpipe server instead (no questions asked):
 #   ... | sudo SECPIPE_SERVER=https://secpipe.example.com SECPIPE_ENROLL_TOKEN=spe_... sh
 #   optional: SECPIPE_HOST=<name> (default: the hostname)
+# Let the secpipe server upgrade the agent later (signed releases only):
+#   ... | sudo SECPIPE_AUTO_UPDATE=1 ... sh
 set -eu
+
+# minisign.pub in the repository; CI checks they match
+RELEASE_KEY="RWT+jGCW1X83zSHJezHUTJjiFIicahod9BRWAOCS1UX2ADlbCAhA8Aj0"
 
 main() {
     repo="mhxnahid/secpipe-agent"
@@ -48,12 +54,26 @@ main() {
     grep -q " \*\{0,1\}$deb\$" SHA256SUMS || die "$deb not listed in SHA256SUMS"
     sha256sum -c --ignore-missing --quiet SHA256SUMS || die "checksum mismatch for $deb, not installing"
     echo "secpipe: checksum OK"
+    if command -v minisign >/dev/null 2>&1; then
+        if curl -fsSL --retry 3 -o SHA256SUMS.minisig "$base/SHA256SUMS.minisig" 2>/dev/null; then
+            minisign -Vqm SHA256SUMS -P "$RELEASE_KEY" || die "SHA256SUMS signature check failed, not installing"
+            echo "secpipe: signature OK"
+        else
+            echo "secpipe: note: this release has no signature (releases before 0.5.1)"
+        fi
+    else
+        echo "secpipe: note: apt-get install minisign to also check the release signature"
+    fi
 
     DEBIAN_FRONTEND=noninteractive apt-get install -y -q "./$deb"
 
     echo
     secpipe --version
     echo "Docs: https://github.com/$repo/blob/main/docs/INSTALL.md"
+
+    if [ "${SECPIPE_AUTO_UPDATE:-0}" = 1 ]; then
+        secpipe setup auto-update || echo "secpipe: could not turn on automatic updates (needs 0.5.1 or newer)"
+    fi
 
     if [ -n "${SECPIPE_ENROLL_TOKEN:-}" ]; then
         [ -n "${SECPIPE_SERVER:-}" ] || die "SECPIPE_ENROLL_TOKEN needs SECPIPE_SERVER (the server URL)"

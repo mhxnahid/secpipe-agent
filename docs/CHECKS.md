@@ -36,6 +36,7 @@ Needs: `apt-get`. Skipped on non-apt systems.
 | `pending` | warning | security updates are available and unattended-upgrades hasn't run for ≥2 days (or is disabled) | `apt-get -s upgrade \| grep -- -security` | `apt-get upgrade`, then fix why automation didn't | — |
 | `reboot` | warning | `/var/run/reboot-required` older than `reboot_warn_days` | `cat /var/run/reboot-required.pkgs` | reboot in a maintenance window | raise `reboot_warn_days` |
 | `kernel` | warning | newer kernel installed than running (on hosts whose kernel packages don't create `/var/run/reboot-required`) | `uname -r; ls /boot/vmlinuz-*` | reboot | — |
+| `secpipe-update-failed:<version>` | warning | the secpipe server asked for `<version>`, the automatic update (`secpipe-update.service`) failed in the last 8 days, and the host still runs the old version. The details say why: unsigned or wrongly signed release, download or apt error, or the new version failed its check and was rolled back. Retried after each report while the server asks for that version | `journalctl -u secpipe-update.service`; `cat /var/lib/secpipe/update-status.json` | `sudo secpipe update --to <version>` shows the error; or change the agent version on the server | resolves when the server stops asking for that version |
 
 ## `ssh`
 

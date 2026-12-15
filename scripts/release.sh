@@ -111,7 +111,7 @@ step "check release assets"
 assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
 missing=0
 for a in "secpipe_${VERSION}_amd64.deb" "secpipe_${VERSION}_arm64.deb" secpipe_amd64.deb secpipe_arm64.deb \
-         SHA256SUMS install.sh "secpipe_${VERSION}_macos_arm64.tar.gz" "secpipe_${VERSION}_macos_arm64.tar.gz.sha256"; do
+         SHA256SUMS SHA256SUMS.minisig minisign.pub install.sh "secpipe_${VERSION}_macos_arm64.tar.gz" "secpipe_${VERSION}_macos_arm64.tar.gz.sha256"; do
   grep -qx "$a" <<<"$assets" || { echo "missing asset: $a"; missing=1; }
 done
 [ $missing = 0 ] || die "release $TAG is incomplete"
